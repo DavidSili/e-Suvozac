@@ -20,12 +20,48 @@ ROAD_TYPES = set("motorway trunk primary secondary tertiary unclassified residen
 DEFAULTS = {"rs:urban": 131, "rs:rural": 132, "rs:motorroad": 133, "rs:motorway": 134}
 
 
+SCHEDULES = {
+    ("50", "30@07:00-21:00"): 137,
+    ("40", "30@07:00-21:00"): 138,
+    ("80", "50@07:00-21:00"): 139,
+    ("60", "50@07:00-21:00"): 140,
+    ("50", "30@07:00-15:00"): 141,
+    ("50", "30@Mo-Fr07:00-21:00"): 142,
+    ("50", "30@Mo-Fr06:00-21:00"): 143,
+    ("50", "30@00:00-24:00"): 30,
+    ("30", "30@07:00-21:00"): 30,
+}
+
+
+def school_speed(tags, direction):
+    # Store the base and estimated setting, never the mapped school calendar.
+    raw = tags.get(f"maxspeed:{direction}", tags.get("maxspeed", "")).lower()
+    condition = tags.get(f"maxspeed:{direction}:conditional",
+                         tags.get("maxspeed:conditional", ""))
+    reduced = condition.partition("@")[0].strip()
+    if reduced and reduced not in ("30", "50"):
+        return 0  # Do not hide a separate, stricter conditional limit.
+    if raw.isdigit() and 0 < int(raw) <= 30:
+        return int(raw)
+    if raw == "rs:rural" or (raw in ("60", "80") and reduced == "50"):
+        return 147 if raw == "60" else 146
+    return {"50": 144, "rs:urban": 144, "40": 145, "60": 148}.get(raw, 149)
+
+
 def speed(tags, direction, inferred):
     # 0 means unknown, 255 prohibits travel in this direction.
-    if ({k for k in tags if k.startswith("maxspeed")} == {"maxspeed","maxspeed:conditional"}
-            and tags["maxspeed:conditional"].replace(" ", "") in
-            {"30@(07:00-21:00)", "30@07:00-21:00"} and tags["maxspeed"] == "50"):
-        return 137
+    if tags.get("zone:maxspeed", "").lower() == "rs:school":
+        return school_speed(tags, direction)
+    if "maxspeed:conditional" in tags:
+        if any(k.startswith("maxspeed") and k not in
+               {"maxspeed", "maxspeed:conditional", "maxspeed:type"} for k in tags):
+            return 0
+        base = tags.get("maxspeed", "")
+        base = {"RS:urban": "50", "RS:rural": "80"}.get(base, base)
+        value, _, hours = tags["maxspeed:conditional"].replace(" ", "").partition("@")
+        if hours.startswith("(") and hours.endswith(")"):
+            hours = hours[1:-1]
+        return SCHEDULES.get((base, value + "@" + hours.removeprefix("Mo-Su")), 0)
     if any(k.startswith("maxspeed") and ("conditional" in k or "lanes" in k or
            "variable" in k) for k in tags):
         return 0

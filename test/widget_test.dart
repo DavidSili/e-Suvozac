@@ -1,4 +1,9 @@
 import 'dart:convert';
+import 'package:e_suvozac/road_limits.dart';
+import 'package:timezone/data/latest.dart';
+import 'package:e_suvozac/speed_marker.dart';
+import 'package:e_suvozac/limit_display.dart';
+import 'package:e_suvozac/school.dart';
 import 'package:e_suvozac/school_marker.dart';
 import 'package:e_suvozac/school_settings.dart';
 import 'package:e_suvozac/main.dart'
@@ -12,7 +17,67 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:latlong2/latlong.dart';
 
 void main() {
+  setUpAll(initializeTimeZones);
   const point = LatLng(44.8, 20.4);
+  testWidgets('Detalji školske zone prikazuju član 163', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: LimitDisplay(
+            road: decodeLimit(144, DateTime.utc(2026, 12, 27, 17), null),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('30'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('07:00 do 21:00'), findsOneWidget);
+    expect(find.textContaining('član 163'), findsOneWidget);
+  });
+  testWidgets('Saobraćajni znak otvara detalje procene', (tester) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(
+          body: LimitDisplay(
+            road: (kmh: 50, source: 'Moguće naselje', timed: false),
+          ),
+        ),
+      ),
+    );
+    expect(find.textContaining('Moguće naselje'), findsNothing);
+    expect(find.text('S'), findsNothing);
+    expect(find.byType(AlertDialog), findsNothing);
+    await tester.tap(find.text('50'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Moguće naselje'), findsOneWidget);
+  });
+  testWidgets('Znak prikazuje nižu brzinu, a detalji satnicu', (tester) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(
+          body: LimitDisplay(
+            road: (kmh: 50, source: 'Naselje', timed: false),
+            schoolSpeed: 30,
+            phase: SchoolPhase.regular,
+          ),
+        ),
+      ),
+    );
+    expect(find.textContaining('07:00'), findsNothing);
+    final clock = tester.getRect(find.byIcon(Icons.schedule));
+    final sign = tester.getRect(find.byType(SpeedSign));
+    expect(clock.center.dx, sign.right);
+    for (final offset in [-6.0, 6.0]) {
+      await tester.tapAt(clock.center + Offset(offset, 0));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('07:00 do 21:00'), findsOneWidget);
+      await tester.tap(find.text('Zatvori'));
+      await tester.pumpAndSettle();
+    }
+    await tester.tap(find.text('30'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('07:00 do 21:00'), findsOneWidget);
+  });
   testWidgets('Pravougaoni znakovi zone razlikuju ulaz i izlaz', (
     tester,
   ) async {

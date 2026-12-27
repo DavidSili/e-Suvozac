@@ -2,8 +2,15 @@ import 'package:material_ui/material_ui.dart';
 import 'school.dart';
 
 class SchoolSettings extends StatefulWidget {
-  const SchoolSettings(this.radiusKm, {super.key});
+  const SchoolSettings(
+    this.radiusKm, {
+    super.key,
+    this.sound = true,
+    this.onSoundSaved,
+  });
   final double radiusKm;
+  final bool sound;
+  final ValueChanged<bool>? onSoundSaved;
   @override
   State<SchoolSettings> createState() => _SchoolSettingsState();
 }
@@ -13,6 +20,7 @@ class _SchoolSettingsState extends State<SchoolSettings> {
     text: widget.radiusKm.toString().replaceFirst('.', ','),
   );
   String? error;
+  late bool sound = widget.sound;
 
   void submit() {
     final km = double.tryParse(input.text.trim().replaceFirst(',', '.'));
@@ -20,6 +28,7 @@ class _SchoolSettingsState extends State<SchoolSettings> {
       setState(() => error = 'Unesi broj veći od nule.');
       return;
     }
+    widget.onSoundSaved?.call(sound);
     Navigator.pop(context, km);
   }
 
@@ -36,6 +45,12 @@ class _SchoolSettingsState extends State<SchoolSettings> {
     content: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Zvuk pri prekoračenju brzine'),
+          value: sound,
+          onChanged: (value) => setState(() => sound = value),
+        ),
         Text('Zona škole', style: Theme.of(context).textTheme.titleMedium),
         const SizedBox(height: 8),
         const Text(

@@ -2,7 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
 import 'package:flutter/gestures.dart';
-import 'package:flutter/services.dart' show rootBundle;
+import 'package:flutter/services.dart'
+    show rootBundle, MethodChannel, PlatformException;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:geolocator/geolocator.dart';
@@ -12,12 +13,16 @@ import 'package:url_launcher/url_launcher.dart';
 import 'mark_form.dart';
 import 'map_view.dart';
 import 'road_mark.dart';
+import 'approach.dart';
 import 'road_limits.dart';
+import 'settlements.dart';
+import 'restrictions.dart';
 import 'pothole_sign.dart';
 import 'school.dart';
 import 'school_settings.dart';
 import 'school_marker.dart';
 import 'speed_marker.dart';
+import 'limit_display.dart';
 import 'package:timezone/data/latest.dart' as tzdata;
 
 Future<void> main() async {
@@ -215,6 +220,8 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
   static const radiusKey = 'school.radiusKm';
   Timer? clock;
   final prefs = SharedPreferencesAsync();
+  static const hintKey = 'map.addMarkHintDismissed';
+  bool showHint = false;
   List<RoadMark> marks = [];
   bool ready = false, follow = false, starting = false;
   StreamSubscription<Position>? stream;
@@ -223,6 +230,57 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
   int? speed;
   double? heading;
   RoadIndex? roads;
+  final roadCourse = RoadCourse();
+  final roadTrack = RoadTrack();
+  SettlementTracker? settlements;
+
+  Future<void> loadSettlements() async {
+    try {
+      final data = await rootBundle.loadString('assets/serbia.settlements');
+      if (mounted) settlements = SettlementTracker(data);
+    } catch (error) {
+      debugPrint('Indeks naselja nije dostupan: $error');
+    }
+  }
+
+  JunctionIndex? junctions;
+  final restrictions = Restrictions();
+  final warning = OverspeedWarning();
+  final approach = ApproachTracker();
+  bool sound = true;
+  static const alertChannel = MethodChannel('rs.esuvozac/alerts');
+
+  int? effectiveSpeed(DateTime now) {
+    final road = restrictions.effective(roadLimit)?.kmh;
+    final entry = tracker.active;
+    if (entry == null ||
+        !marks.contains(entry.mark) ||
+        schoolPhase(now, entry.entered) == null) {
+      return road;
+    }
+    final school = entry.mark.schoolSpeed!;
+    return road == null ? school : math.min(road, school);
+  }
+
+  Future<void> playWarning() async {
+    try {
+      await alertChannel.invokeMethod<void>('overspeed');
+    } on PlatformException catch (e) {
+      debugPrint('Zvuk upozorenja: $e');
+    }
+  }
+
+  Future<void> loadJunctions() async {
+    try {
+      final index = JunctionIndex(
+        await rootBundle.load('assets/serbia.junctions'),
+      );
+      if (mounted) junctions = index;
+    } catch (_) {
+      message('Raskrsnice nisu učitane. Ručni znakovi ostaju samo podsetnici.');
+    }
+  }
+
   RoadLimit? roadLimit;
   DateTime? timedEntry;
   double? fixAccuracy;
@@ -250,7 +308,11 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
             accuracy: fixAccuracy!,
             heading: heading,
             entered: timedEntry,
+            manualSchool: tracker.inSchoolZone,
+            track: roadTrack,
+            fixTime: lastFix,
           );
+    roadLimit = settlements?.apply(roadLimit) ?? roadLimit;
     if (roadLimit?.timed == true) {
       timedEntry ??= lastFix;
     } else {
@@ -273,6 +335,8 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
     }, onError: (_) {});
     WidgetsBinding.instance.addObserver(this);
     loadRoads();
+    loadSettlements();
+    loadJunctions();
     restore();
     clock = Timer.periodic(const Duration(seconds: 1), (_) {
       if (tracker.inSchoolZone) setState(() {});
@@ -284,7 +348,14 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
 
   Future<void> restore() async {
     try {
+      final dismissed = await prefs.getBool(hintKey) ?? false;
+      if (mounted) setState(() => showHint = !dismissed);
+    } catch (_) {
+      if (mounted) setState(() => showHint = true);
+    }
+    try {
       final km = await prefs.getDouble(radiusKey);
+      sound = await prefs.getBool('overspeedSound') ?? true;
       if (km != null && km.isFinite && km > 0) tracker.radiusKm = km;
     } catch (_) {
       message('Koristi se podrazumevani prag od 2 km.');
@@ -313,7 +384,12 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
     setState(() => ready = false);
     try {
       await prefs.setString('marks', jsonEncode(next));
-      if (mounted) setState(() => marks = next);
+      if (mounted) {
+        setState(() {
+          marks = next;
+          restrictions.retain(next);
+        });
+      }
     } catch (_) {
       message('Izmena nije sačuvana.');
     } finally {
@@ -323,6 +399,12 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
 
   void clearFix(String reason, {bool permissionMissing = false}) {
     tracker.resetMotion();
+    approach.reset();
+    roadCourse.reset();
+    roadTrack.reset();
+    settlements?.reset();
+    restrictions.reset();
+    warning.update(null, null);
     if (mounted) {
       setState(() {
         here = null;
@@ -396,7 +478,23 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
               setState(() {
                 here = LatLng(pos.latitude, pos.longitude);
                 lastFix = pos.timestamp;
+                settlements?.update(here!, pos.timestamp, pos.accuracy);
                 tracker.update(marks, here!, pos.timestamp, pos.accuracy);
+                if (junctions != null) {
+                  restrictions.update(
+                    marks,
+                    junctions!.near(here!),
+                    here!,
+                    pos.timestamp,
+                    pos.accuracy,
+                  );
+                }
+                final course = roadCourse.update(
+                  here!,
+                  pos.timestamp,
+                  pos.accuracy,
+                  pos.speed,
+                );
                 heading =
                     pos.speed >= 1.5 &&
                         pos.heading >= 0 &&
@@ -404,14 +502,29 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
                         pos.headingAccuracy > 0 &&
                         pos.headingAccuracy <= 45
                     ? pos.heading
-                    : null;
+                    : course;
                 fixAccuracy = pos.accuracy;
+                approach.update(
+                  marks,
+                  here!,
+                  pos.timestamp,
+                  accuracy: pos.accuracy,
+                  heading: heading,
+                  speedMps: pos.speed,
+                );
                 updateRoad();
                 speed = pos.speed.isFinite && pos.speed >= 0
                     ? (pos.speed * 3.6).round()
                     : null;
                 status = 'GPS ±${pos.accuracy.round()} m';
               });
+              if (warning.update(
+                    pos.accuracy <= 20 ? speed : null,
+                    effectiveSpeed(DateTime.now()),
+                  ) &&
+                  sound) {
+                playWarning();
+              }
               if (follow) map.move(here!, map.camera.zoom);
             },
             onError: (_) => clearFix('GPS nedostupan'),
@@ -442,7 +555,7 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
       builder: (_) => MarkForm(point),
     );
     if (mark == null || !mounted) return;
-    if (mark.kind == Kind.school || mark.kind == Kind.limit) {
+    if (mark.kind == Kind.school || mark.kind.restriction) {
       setState(() {
         pending = mark;
         follow = false;
@@ -494,7 +607,7 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
         content: Text(
           m.kind == Kind.hole
               ? 'Da li je rupa uklonjena?'
-              : m.kind == Kind.limit
+              : m.kind.restriction
               ? (m.bearing == null
                     ? 'Smer nije podešen.'
                     : 'Smer vožnje: ${m.bearing!.round() % 360}° od severa.')
@@ -507,7 +620,7 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
             onPressed: () => Navigator.pop(ctx),
             child: const Text('Zatvori'),
           ),
-          if (m.kind == Kind.limit)
+          if (m.kind.restriction)
             TextButton(
               onPressed: () => Navigator.pop(ctx, 'direction'),
               child: Text(m.bearing == null ? 'Odredi smer' : 'Promeni smer'),
@@ -536,15 +649,61 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
     await save(next);
   }
 
+  Future<void> dismissHint() async {
+    try {
+      await prefs.setBool(hintKey, true);
+      if (mounted) setState(() => showHint = false);
+    } catch (_) {
+      message('Sakrivanje uputstva nije sačuvano.');
+    }
+  }
+
+  void showHelp() {
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: Colors.white,
+        surfaceTintColor: Colors.transparent,
+        title: const Text('Pomoć'),
+        scrollable: true,
+        content: const Text(
+          'Dug pritisak na mapu dodaje oznaku. Uređuj samo dok si parkiran.\n\n'
+          'Izaberi vrstu oznake i prati uputstvo za smer ako se pojavi. '
+          'Sačuvane oznake pronaći ćeš u spisku „Oznake“.\n\n'
+          'Dodirni kompas da vratiš sever na vrh mape, a dugme ispod njega za svoju lokaciju. '
+          'Klizačem menjaš zum.\n\n'
+          'Dodirni znak u zaglavlju za detalje o procenjenom ograničenju brzine.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Zatvori'),
+          ),
+        ],
+      ),
+    );
+  }
+
   Future<void> showSettings() async {
+    var newSound = sound;
     final km = await showDialog<double>(
       context: context,
-      builder: (_) => SchoolSettings(tracker.radiusKm),
+      builder: (_) => SchoolSettings(
+        tracker.radiusKm,
+        sound: sound,
+        onSoundSaved: (value) => newSound = value,
+      ),
     );
     if (km == null || !mounted) return;
     try {
       await prefs.setDouble(radiusKey, km);
-      if (mounted) setState(() => tracker.radiusKm = km);
+      await prefs.setBool('overspeedSound', newSound);
+      if (mounted) {
+        setState(() {
+          tracker.radiusKm = km;
+          sound = newSound;
+        });
+      }
     } catch (_) {
       message('Podešavanje nije sačuvano.');
     }
@@ -562,9 +721,7 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
           shrinkWrap: true,
           children: [
             if (sorted.isEmpty)
-              const ListTile(
-                title: Text('Dugo pritisni mapu da dodaš oznaku.'),
-              ),
+              const ListTile(title: Text('Nema sačuvanih oznaka.')),
             for (final m in sorted)
               ListTile(
                 title: Text(m.label),
@@ -584,7 +741,7 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
-    final alerts = here == null ? null : nearby(here!, marks, heading: heading);
+    final alerts = approach.alerts.where((a) => marks.contains(a.mark));
     final now = DateTime.now();
     final entry = tracker.active;
     final school =
@@ -593,7 +750,10 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
             schoolPhase(now, entry.entered) != null
         ? entry
         : null;
-    final signs = alerts?.where((a) => a.mark.kind != Kind.hole);
+    final signs = alerts.where((a) => a.mark.kind != Kind.hole);
+    final displayedRoad = restrictions.effective(roadLimit);
+    final maximum = effectiveSpeed(now);
+    final over = speed != null && maximum != null && speed! > maximum;
     return Scaffold(
       appBar: AppBar(
         title: const Text('e-Suvozač'),
@@ -605,6 +765,11 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
               icon: const Icon(Icons.list),
               label: Text('Oznake (${marks.length})'),
             ),
+          ),
+          IconButton(
+            tooltip: 'Pomoć',
+            onPressed: showHelp,
+            icon: const Icon(Icons.help_outline),
           ),
           IconButton(
             tooltip: 'Podešavanja',
@@ -627,8 +792,8 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
                       children: [
                         Text(
                           '${speed ?? '—'} km/h',
-                          style: const TextStyle(
-                            color: Colors.white,
+                          style: TextStyle(
+                            color: over ? Colors.amber : Colors.white,
                             fontSize: 30,
                             fontWeight: FontWeight.bold,
                           ),
@@ -656,47 +821,19 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
                       ],
                     ),
                   ),
-                  if (school != null &&
-                      (roadLimit == null ||
-                          school.mark.schoolSpeed! <= roadLimit!.kmh))
-                    Text(
-                      '${switch (schoolPhase(now, school.entered)) {
-                        SchoolPhase.regular => "Zona škole · procena",
-                        SchoolPhase.morning => "Oprez pre 07:00",
-                        _ => "Oprez do 21:05",
-                      }}\n${school.mark.schoolSpeed} km/h',
-                      textAlign: TextAlign.end,
-                      style: const TextStyle(color: Colors.amber, fontSize: 16),
-                    )
-                  else if (roadLimit != null)
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.end,
-                      children: [
-                        Text(
-                          '${roadLimit!.kmh} km/h',
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 25,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                        Text(
-                          roadLimit!.source,
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 14,
-                          ),
-                        ),
-                        Text(
-                          school != null
-                              ? 'Procena · zona škole'
-                              : 'Procena · Srbija',
-                          style: const TextStyle(
-                            color: Colors.amber,
-                            fontSize: 13,
-                          ),
-                        ),
-                      ],
+                  if (restrictions.ban != null)
+                    const Padding(
+                      padding: EdgeInsets.only(right: 8),
+                      child: RestrictionSign(Kind.noPassing),
+                    ),
+                  if (school != null || displayedRoad != null)
+                    LimitDisplay(
+                      settlementEntry: settlements?.inside,
+                      road: displayedRoad,
+                      schoolSpeed: school?.mark.schoolSpeed,
+                      phase: school == null
+                          ? null
+                          : schoolPhase(now, school.entered),
                     )
                   else
                     Text(
@@ -709,15 +846,15 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
                 ],
               ),
             ),
-            ConstrainedBox(
-              constraints: BoxConstraints(
-                maxHeight: MediaQuery.sizeOf(context).height * .24,
-              ),
-              child: ListView(
-                padding: EdgeInsets.zero,
-                shrinkWrap: true,
-                children: [
-                  if (alerts != null)
+            if (alerts.isNotEmpty) ...[
+              ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxHeight: MediaQuery.sizeOf(context).height * .24,
+                ),
+                child: ListView(
+                  padding: EdgeInsets.zero,
+                  shrinkWrap: true,
+                  children: [
                     for (final a in alerts)
                       if (a.mark.kind == Kind.hole)
                         HoleAlert(
@@ -726,25 +863,22 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
                           meters: a.meters,
                           onRemove: ready ? removeHole : null,
                         ),
-                  if (alerts == null || alerts.isEmpty || signs!.isNotEmpty)
-                    ListTile(
-                      leading: const Icon(Icons.radar),
-                      title: Text(
-                        alerts == null
-                            ? 'Ručne oznake'
-                            : alerts.isEmpty
-                            ? 'Nema oznaka u krugu od 150 m'
-                            : signs!
-                                  .map((a) => '${a.mark.label} · ${a.meters} m')
-                                  .join('  /  '),
-                        maxLines: 3,
-                        overflow: TextOverflow.ellipsis,
+                    if (signs.isNotEmpty)
+                      ListTile(
+                        leading: const Icon(Icons.radar),
+                        title: Text(
+                          signs
+                              .map((a) => '${a.mark.label} · ${a.meters} m')
+                              .join('  /  '),
+                          maxLines: 3,
+                          overflow: TextOverflow.ellipsis,
+                        ),
                       ),
-                    ),
-                ],
+                  ],
+                ),
               ),
-            ),
-            const Text('Blizina ne potvrđuje ulicu ni smer.'),
+              const Text('Blizina ne potvrđuje ulicu ni smer.'),
+            ],
             Expanded(
               child: FlutterMap(
                 mapController: map,
@@ -799,7 +933,7 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
                           width: 62,
                           height: 60,
                           rotate: true,
-                          child: pending!.kind == Kind.limit
+                          child: pending!.kind.restriction
                               ? SpeedMarker(mark: pending!)
                               : SchoolMarker(mark: pending!),
                         ),
@@ -827,10 +961,10 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
                       for (final m in marks)
                         Marker(
                           point: m.point,
-                          width: m.kind == Kind.school || m.kind == Kind.limit
+                          width: m.kind == Kind.school || m.kind.restriction
                               ? 62
                               : 44,
-                          height: m.kind == Kind.school || m.kind == Kind.limit
+                          height: m.kind == Kind.school || m.kind.restriction
                               ? 60
                               : 44,
                           rotate: m.kind != Kind.other,
@@ -845,7 +979,11 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
                               child: switch (m.kind) {
                                 Kind.school => SchoolMarker(mark: m),
                                 Kind.hole => const PotholeSign(),
-                                Kind.limit => SpeedMarker(mark: m),
+                                Kind.limit ||
+                                Kind.endLimit ||
+                                Kind.noPassing ||
+                                Kind.endPassing ||
+                                Kind.endAll => SpeedMarker(mark: m),
                                 Kind.other => CircleAvatar(
                                   backgroundColor: Colors.teal.shade800,
                                   foregroundColor: Colors.white,
@@ -902,8 +1040,8 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
             if (pending != null)
               ListTile(
                 title: Text(
-                  pending!.kind == Kind.limit
-                      ? 'Dodirni ulicu u smeru važenja ograničenja'
+                  pending!.kind.restriction
+                      ? 'Dodirni ulicu u smeru važenja znaka'
                       : pending!.sign == SchoolSign.exit
                       ? 'Dodirni ulicu odakle vozilo dolazi do znaka'
                       : 'Dodirni ulicu ispred znaka u smeru ulaska',
@@ -916,10 +1054,15 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
                   child: const Text('Otkaži'),
                 ),
               )
-            else
-              const ListTile(
-                title: Text('Dug pritisak dodaje oznaku'),
-                subtitle: Text('Uređuj samo dok si parkiran.'),
+            else if (showHint)
+              ListTile(
+                title: const Text('Dug pritisak dodaje oznaku'),
+                subtitle: const Text('Uređuj samo dok si parkiran.'),
+                trailing: IconButton(
+                  tooltip: 'Sakrij uputstvo',
+                  onPressed: dismissHint,
+                  icon: const Icon(Icons.close),
+                ),
               ),
           ],
         ),

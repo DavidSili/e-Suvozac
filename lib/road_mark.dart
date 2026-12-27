@@ -4,10 +4,22 @@ enum Kind {
   limit('Ograničenje'),
   school('Zona škole'),
   hole('Rupa'),
+  endLimit('Kraj ograničenja'),
+  noPassing('Zabrana preticanja'),
+  endPassing('Kraj zabrane preticanja'),
+  endAll('Kraj svih zabrana'),
   other('Drugi znak');
 
   const Kind(this.title);
   final String title;
+  bool get restriction => switch (this) {
+    Kind.limit ||
+    Kind.endLimit ||
+    Kind.noPassing ||
+    Kind.endPassing ||
+    Kind.endAll => true,
+    _ => false,
+  };
 }
 
 enum SchoolSign { entry, exit }
@@ -55,6 +67,7 @@ class RoadMark {
 
   String get label => switch (kind) {
     Kind.limit => 'Znak $detail km/h',
+    Kind.endLimit => 'Kraj ograničenja $detail km/h',
     Kind.other => detail,
     Kind.school when sign != null =>
       '${sign == SchoolSign.entry ? "Početak zone škole" : "Kraj zone škole"}${detail.isEmpty ? "" : " · $detail"}',
@@ -97,8 +110,7 @@ List<({RoadMark mark, int meters})> nearby(
   const distance = Distance();
   return [
       for (final m in marks)
-        if (m.kind != Kind.limit ||
-            m.bearing == null ||
+        if (m.bearing == null ||
             heading == null ||
             ((heading - m.bearing! + 180) % 360 - 180).abs() <= 45)
           (mark: m, meters: distance(location, m.point).round()),

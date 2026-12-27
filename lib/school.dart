@@ -5,14 +5,30 @@ import 'road_mark.dart';
 
 enum SchoolPhase { morning, regular, evening }
 
-SchoolPhase? schoolPhase(DateTime now, DateTime entered) {
+SchoolPhase? schoolPhase(
+  DateTime now,
+  DateTime entered, {
+  int startHour = 7,
+  int endHour = 21,
+  bool weekdaysOnly = false,
+}) {
   final zone = tz.getLocation('Europe/Belgrade');
   final local = tz.TZDateTime.from(now, zone);
   final minutes = local.hour * 60 + local.minute;
-  if (minutes < 415 || minutes >= 1265 || entered.isAfter(now)) return null;
-  if (minutes < 420) return SchoolPhase.morning;
-  if (minutes < 1260) return SchoolPhase.regular;
-  final cutoff = tz.TZDateTime(zone, local.year, local.month, local.day, 21);
+  if (weekdaysOnly && local.weekday > DateTime.friday) return null;
+  final start = startHour * 60, end = endHour * 60;
+  if (minutes < start - 5 || minutes >= end + 5 || entered.isAfter(now)) {
+    return null;
+  }
+  if (minutes < start) return SchoolPhase.morning;
+  if (minutes < end) return SchoolPhase.regular;
+  final cutoff = tz.TZDateTime(
+    zone,
+    local.year,
+    local.month,
+    local.day,
+    endHour,
+  );
   return entered.isBefore(cutoff) ? SchoolPhase.evening : null;
 }
 

@@ -22,3 +22,5 @@ flutter:
   uses-material-design: true
   assets:
     - assets/serbia.roads
+    - assets/serbia.junctions
+    - assets/serbia.settlements

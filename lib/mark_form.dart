@@ -33,10 +33,14 @@ class _MarkFormState extends State<MarkForm> {
         mainAxisSize: MainAxisSize.min,
         children: [
           DropdownButtonFormField<Kind>(
+            isExpanded: true,
             initialValue: kind,
             items: [
               for (final k in Kind.values)
-                DropdownMenuItem(value: k, child: Text(k.title)),
+                DropdownMenuItem(
+                  value: k,
+                  child: FittedBox(fit: BoxFit.scaleDown, child: Text(k.title)),
+                ),
             ],
             onChanged: (k) => setState(() {
               kind = k!;
@@ -72,31 +76,32 @@ class _MarkFormState extends State<MarkForm> {
                   : 'Sledeći dodir označava odakle vozilo prilazi znaku kraja zone.',
             ),
           ],
-          if (kind == Kind.limit || kind == Kind.other)
+          if (kind == Kind.limit || kind == Kind.endLimit || kind == Kind.other)
             TextFormField(
               key: ValueKey(kind),
               controller: input,
               decoration: InputDecoration(
-                labelText: kind == Kind.limit
+                labelText: kind.restriction
                     ? 'Brzina na znaku (km/h)'
                     : 'Naziv znaka',
               ),
-              keyboardType: kind == Kind.limit
+              keyboardType: kind.restriction
                   ? TextInputType.number
                   : TextInputType.text,
-              maxLength: kind == Kind.limit ? 3 : 40,
+              maxLength: kind.restriction ? 3 : 40,
               validator: (value) {
                 if (value == null || value.trim().isEmpty) {
                   return 'Unesi vrednost';
                 }
-                if (kind == Kind.limit &&
-                    !RegExp(r'^[1-9][0-9]{0,2}$').hasMatch(value)) {
-                  return 'Unesi pozitivan broj';
+                if (kind.restriction &&
+                    (!RegExp(r'^[1-9][0-9]{0,2}$').hasMatch(value) ||
+                        int.parse(value) > 130)) {
+                  return 'Unesi brzinu od 1 do 130';
                 }
                 return null;
               },
             ),
-          if (kind == Kind.limit)
+          if (kind.restriction)
             const Text('Zatim dodirni ulicu u smeru vožnje za koji važi znak.'),
         ],
       ),
@@ -125,7 +130,7 @@ class _MarkFormState extends State<MarkForm> {
           }
         },
         child: Text(
-          kind == Kind.school || kind == Kind.limit ? 'Odredi smer' : 'Sačuvaj',
+          kind == Kind.school || kind.restriction ? 'Odredi smer' : 'Sačuvaj',
         ),
       ),
     ],

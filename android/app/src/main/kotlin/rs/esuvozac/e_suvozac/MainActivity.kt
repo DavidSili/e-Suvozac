@@ -1,6 +1,12 @@
 package rs.esuvozac.e_suvozac
 
 import android.os.Build
+import android.media.AudioManager
+import android.media.ToneGenerator
+import android.os.Handler
+import android.os.Looper
+import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.MethodChannel
 import android.view.InputDevice
 import android.view.MotionEvent
 import io.flutter.embedding.android.FlutterActivity
@@ -8,6 +14,24 @@ import kotlin.math.abs
 import kotlin.math.sign
 
 class MainActivity : FlutterActivity() {
+    override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
+        super.configureFlutterEngine(flutterEngine)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "rs.esuvozac/alerts")
+            .setMethodCallHandler { call, result ->
+                if (call.method != "overspeed") {
+                    result.notImplemented()
+                } else {
+                    try {
+                        val tone = ToneGenerator(AudioManager.STREAM_MUSIC, 65)
+                        Handler(Looper.getMainLooper()).postDelayed({ tone.release() }, 450)
+                        tone.startTone(ToneGenerator.TONE_PROP_BEEP2, 300)
+                        result.success(null)
+                    } catch (error: RuntimeException) {
+                        result.error("audio", error.message, null)
+                    }
+                }
+            }
+    }
     private var candidate = false
     private var scrolling = false
     private var startX = 0f
