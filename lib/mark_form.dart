@@ -11,6 +11,8 @@ class MarkForm extends StatefulWidget {
 
 class _MarkFormState extends State<MarkForm> {
   Kind kind = Kind.limit;
+  bool? inTown;
+  SchoolSign sign = SchoolSign.entry;
   final input = TextEditingController();
   final form = GlobalKey<FormState>();
   @override
@@ -21,6 +23,8 @@ class _MarkFormState extends State<MarkForm> {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
+    backgroundColor: Colors.white,
+    surfaceTintColor: Colors.transparent,
     title: const Text('Nova oznaka'),
     scrollable: true,
     content: Form(
@@ -39,6 +43,35 @@ class _MarkFormState extends State<MarkForm> {
               input.clear();
             }),
           ),
+          if (kind == Kind.school) ...[
+            SegmentedButton<SchoolSign>(
+              segments: const [
+                ButtonSegment(value: SchoolSign.entry, label: Text('Početak')),
+                ButtonSegment(value: SchoolSign.exit, label: Text('Kraj')),
+              ],
+              selected: {sign},
+              onSelectionChanged: (s) => setState(() => sign = s.first),
+            ),
+            if (sign == SchoolSign.entry) ...[
+              DropdownButtonFormField<bool>(
+                initialValue: inTown,
+                decoration: const InputDecoration(labelText: 'Položaj zone'),
+                items: const [
+                  DropdownMenuItem(value: true, child: Text('U naselju')),
+                  DropdownMenuItem(value: false, child: Text('Van naselja')),
+                ],
+                onChanged: (v) => setState(() => inTown = v),
+                validator: (v) => v == null ? 'Izaberi položaj zone' : null,
+              ),
+            ],
+            if (sign == SchoolSign.entry && inTown != null)
+              Text('${inTown! ? 30 : 50} km/h · svakog dana 07:00–21:00'),
+            Text(
+              sign == SchoolSign.entry
+                  ? 'Sledeći dodir određuje samo smer ulaska. Kraj zone se unosi zasebno.'
+                  : 'Sledeći dodir označava odakle vozilo prilazi znaku kraja zone.',
+            ),
+          ],
           if (kind == Kind.limit || kind == Kind.other)
             TextFormField(
               key: ValueKey(kind),
@@ -63,6 +96,8 @@ class _MarkFormState extends State<MarkForm> {
                 return null;
               },
             ),
+          if (kind == Kind.limit)
+            const Text('Zatim dodirni ulicu u smeru vožnje za koji važi znak.'),
         ],
       ),
     ),
@@ -76,11 +111,22 @@ class _MarkFormState extends State<MarkForm> {
           if (form.currentState!.validate()) {
             Navigator.pop(
               context,
-              RoadMark(widget.point, kind, input.text.trim(), DateTime.now()),
+              RoadMark(
+                widget.point,
+                kind,
+                input.text.trim(),
+                DateTime.now(),
+                inTown: kind == Kind.school && sign == SchoolSign.entry
+                    ? inTown
+                    : null,
+                sign: kind == Kind.school ? sign : null,
+              ),
             );
           }
         },
-        child: const Text('Sačuvaj'),
+        child: Text(
+          kind == Kind.school || kind == Kind.limit ? 'Odredi smer' : 'Sačuvaj',
+        ),
       ),
     ],
   );
