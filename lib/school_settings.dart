@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'school.dart';
+import 'sign_lab.dart';
+import 'sign_samples.dart';
 
 class SchoolSettings extends StatefulWidget {
   const SchoolSettings(
@@ -7,10 +9,12 @@ class SchoolSettings extends StatefulWidget {
     super.key,
     this.sound = true,
     this.onSoundSaved,
+    this.location,
   });
   final double radiusKm;
   final bool sound;
   final ValueChanged<bool>? onSoundSaved;
+  final SampleLocation? Function()? location;
   @override
   State<SchoolSettings> createState() => _SchoolSettingsState();
 }
@@ -45,6 +49,18 @@ class _SchoolSettingsState extends State<SchoolSettings> {
     content: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          leading: const Icon(Icons.camera_alt_outlined),
+          title: const Text('Proba čitanja znakova'),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () => Navigator.push(
+            context,
+            MaterialPageRoute<void>(
+              builder: (_) => SignLab(location: widget.location),
+            ),
+          ),
+        ),
         SwitchListTile(
           contentPadding: EdgeInsets.zero,
           title: const Text('Zvuk pri prekoračenju brzine'),

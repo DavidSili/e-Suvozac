@@ -1,6 +1,10 @@
 package rs.esuvozac.e_suvozac
 
 import android.os.Build
+import android.content.Intent
+import java.io.File
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 import android.media.AudioManager
 import android.media.ToneGenerator
 import android.os.Handler
@@ -14,8 +18,101 @@ import kotlin.math.abs
 import kotlin.math.sign
 
 class MainActivity : FlutterActivity() {
+    private val samples get() = File(noBackupFilesDir, "signs")
+    private var export: MethodChannel.Result? = null
+    private val exportRequest = 6491
+    private val receiptRequest = 6492
+
+    @Deprecated("Activity result bridge for FlutterActivity")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (requestCode != exportRequest && requestCode != receiptRequest) {
+            super.onActivityResult(requestCode, resultCode, data)
+            return
+        }
+        val callback = export ?: return
+        val uri = data?.data
+        if (resultCode != RESULT_OK || uri == null) {
+            export = null
+            callback.success(if (requestCode == receiptRequest) null else false)
+            return
+        }
+        Thread {
+            if (requestCode == receiptRequest) {
+                val text = runCatching {
+                    requireNotNull(contentResolver.openInputStream(uri)).bufferedReader().use {
+                        val chars = CharArray(8192)
+                        val buffer = StringBuilder()
+                        while (true) {
+                            val count = it.read(chars)
+                            if (count < 0) break
+                            require(buffer.length + count <= 32 * 1024 * 1024)
+                            buffer.append(chars, 0, count)
+                        }
+                        buffer.toString()
+                    }
+                }
+                runOnUiThread {
+                    export = null
+                    text.fold({ callback.success(it) }, { callback.error("receipt", "Neispravna potvrda", null) })
+                }
+                return@Thread
+            }
+            val result = runCatching {
+                val folders = requireNotNull(samples.listFiles()).filter {
+                    it.isDirectory && it.name.startsWith("frame-")
+                }
+                require(folders.isNotEmpty())
+                ZipOutputStream(requireNotNull(contentResolver.openOutputStream(uri, "wt")).buffered()).use { zip ->
+                    zip.setLevel(1)
+                    for (folder in folders) {
+                        for (file in requireNotNull(folder.listFiles())) {
+                            if (!file.isFile || file.extension !in setOf("jpg", "png", "json")) continue
+                            zip.putNextEntry(ZipEntry("${folder.name}/${file.name}"))
+                            file.inputStream().use { it.copyTo(zip) }
+                            zip.closeEntry()
+                        }
+                    }
+                }
+            }
+            runOnUiThread {
+                export = null
+                if (result.isSuccess) callback.success(true)
+                else callback.error("export", "Izvoz nije uspeo", null)
+            }
+        }.start()
+    }
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "rs.esuvozac/samples")
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "directory" -> result.success(samples.absolutePath)
+                    "export", "receipt" -> {
+                        if (export != null) {
+                            result.error("busy", "Izvoz je u toku", null)
+                            return@setMethodCallHandler
+                        }
+                        export = result
+                        try {
+                            if (call.method == "receipt") {
+                                startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                                    addCategory(Intent.CATEGORY_OPENABLE)
+                                    type = "application/json"
+                                }, receiptRequest)
+                            } else startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                                addCategory(Intent.CATEGORY_OPENABLE)
+                                type = "application/zip"
+                                putExtra(Intent.EXTRA_TITLE, "e-Suvozac-${System.currentTimeMillis()}.zip")
+                            }, exportRequest)
+                        } catch (e: RuntimeException) {
+                            export = null
+                            result.error("export", "Izvoz nije dostupan", null)
+                        }
+                    }
+                    else -> result.notImplemented()
+                }
+            }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "rs.esuvozac/alerts")
             .setMethodCallHandler { call, result ->
                 if (call.method != "overspeed") {

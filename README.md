@@ -98,10 +98,38 @@ flutter build apk --debug
 
 Isti izvor, datum i ODbL licenca važe za izvedene indekse raskrsnica i znakova naselja, `assets/serbia.junctions` i `assets/serbia.settlements`. Oba su u APK-u u direktorijumu `assets/flutter_assets/assets/`.
 
+## Probno čitanje znakova na Androidu
+
+### Kamera uživo na mapi
+
+Dok si parkiran dodirni kameru u gornjem levom uglu mape. „Samo pregled” obrađuje kadrove bez upisa u zbirku. „Uključi i čuvaj” uključuje čuvanje samo za tu sesiju, nezavisno od prekidača za pojedinačne fotografije. Dozvoli pristup kameri. Mikrofon se ne koristi.
+
+Oko skriva ili prikazuje poslednji obrađeni kadar. Žuti okviri označavaju kandidate, a upitnik nepročitan broj. FPS označava učestalost analize, najviše četiri kadra u sekundi. Prikazano vreme obuhvata konverziju, detekciju i čitanje broja. Rezultati ne menjaju upozorenja ni ograničenje na mapi. Crveno dugme zaustavlja kameru. Otvaranje podešavanja i odlazak u pozadinu takođe prekidaju sesiju.
+
+U režimu čuvanja ponovljeni kandidat sličnog položaja pokreće upis celog kadra i svih njegovih isečaka uz svežu GPS poziciju ako je dostupna. Posle prekida dužeg od 1,6 sekundi isti znak može ponovo pokrenuti upis. Ovo je približna procena prolaska. Brzo pomeranje, različiti znakovi na istom mestu i zaklanjanje mogu izazvati duplikate ili propuštene znakove. Video se ne snima. Za pregled i izvoz otvori Podešavanja → Proba čitanja znakova → Zbirka i izvoz.
+
+### Pojedinačne fotografije
+
+Dok si parkiran, otvori Podešavanja → Proba čitanja znakova. Dugme „Isprobaj na primeru” šalje nacrtani znak 50 kroz istu obradu kao fotografiju. Možeš i da fotografišeš znak ili izabereš sliku iz galerije. Vreme u milisekundama obuhvata traženje krugova i čitanje brojeva posle učitavanja slike.
+
+Aplikacija lokalno traži do pet najvećih crvenih prstenova na svetloj podlozi i koristi ML Kit za čitanje cifara od 10 do 130 u koracima od 10. Udaljeni, zaklonjeni i kosi znakovi mogu izostati. Moguća su pogrešna očitavanja. Rezultat ne menja mapu, upozorenja ni sačuvane oznake. Fotografija se ne šalje serveru aplikacije.
+
+### Razvojna zbirka i pregled na računaru
+
+1. U „Probi čitanja znakova” uključi „Čuvaj za učenje”. Izbor ostaje sačuvan. Ugrađeni primer se preskače. Čuvaju se i kadrovi bez rezultata za naknadno označavanje propuštenih znakova.
+2. „Zbirka i izvoz” prikazuje kadrove, isečke i procene. Možeš obrisati pojedinačan kadar sa svim njegovim podacima. Limit je 2 GB. Kada nema mesta, nova slika se ne dodaje. Zbirka je u privatnoj Android fascikli bez automatske rezervne kopije i briše se deinstalacijom.
+3. Dugmetom ZIP izvezi zbirku, prenesi je na računar i raspakuj u zasebnu privatnu fasciklu izvan javnog web direktorijuma. Arhiva nije šifrovana i može sadržati koordinate, lica i tablice. Brisanje na telefonu ne uklanja već izvezene kopije.
+4. Otvori [tool/review.html](tool/review.html) lokalno u Chrome-u ili Edge-u. Izaberi raspakovanu fasciklu koja sadrži direktorijume `frame-…` i dozvoli upis. Izaberi kandidata iz liste, potvrdi, ispravi ili odbaci procenu. Za propušten znak prevuci okvir preko slike i unesi oznaku. Za znak i dopunsku tablu možeš uneti istu grupu.
+5. Klikni „Sačuvaj pregled kadra” pre prelaska na sledeću sliku. Sačuvaj i proverene kadrove bez znakova. Panel piše zaseban `review.json` u fasciklu kadra. Sačuvaj tu fasciklu sa ispravkama, jer ih izvorni ZIP nema.
+
+Svaki zapis verzije 1 ima `frame.png` (obrađeni kadar do 1600 px), `sample.json` i po jedan PNG za svakog kandidata telefona. Okvir je [x, y, širina, visina] u pikselima od gornjeg levog ugla. Predviđanje sadrži oznaku, atribute, sirovo očitavanje i pouzdanost ako je dostupna. Nepoznati kandidati imaju oznaku `UNKNOWN`. Ručno dodati okviri u pregledu imaju `id: null`. Izvorna procena ostaje neizmenjena.
+
+Za kameru se beleži poslednja GPS pozicija vozila pre otvaranja kamere ako je mlađa od 10 sekundi. To nije tačan položaj znaka. Za galeriju se ne beleži lokacija. Vreme označava početak postupka izbora ili snimanja. Panel podržava proizvoljne kategorije, ali automatski čitač još traži samo crvene krugove sa brojem. Ispravke se ne koriste automatski za treniranje.
+
 ## Sledeći razvoj
 
 Kada telefon nema pouzdan smer, aplikacija procenjuje smer iz dva uzastopna pomeranja sa razlikom do 25°. Potrebna je brzina od najmanje 1,5 m/s i prijavljena greška do 10 m. Svako pomeranje mora biti najmanje 8 m i najmanje 2 m duže od zbira grešaka oba položaja. Dok nema dovoljno podataka, izbor deonice se obavlja bez smera.
 
 Kada je smer poznat i prijavljena greška do 10 m, aplikacija do pet sekundi pamti poslednju jednoznačnu deonicu. Ako GPS zatim odgovara i paralelnoj ulici, prednost može dobiti ista deonica ili njen direktan nastavak u smeru vožnje, uključujući skretanje. Taj izbor ne sme da poveća procenu brzine u odnosu na druge kandidate niti da potisne nepoznato ograničenje. Veza se procenjuje po zaokruženim koordinatama krajeva segmenata. Kratki međusegmenti, nadvožnjaci i složene raskrsnice mogu zbuniti procenu.
 
-Na snimcima sa lokalnih puteva porediti modele za evropske znakove, uključujući YOLO. Meriti pogrešna očitavanja broja, propuštene znakove, kašnjenje i zagrevanje telefona. Pre povezivanja sa prikazom proveriti smer, dopunske table i ponovljene detekcije. Kamera i modeli još nisu uključeni.
+Na snimcima sa lokalnih puteva porediti modele za evropske znakove, uključujući YOLO. Meriti pogrešna očitavanja broja, propuštene znakove, kašnjenje i zagrevanje telefona. Pre povezivanja sa prikazom proveriti smer, dopunske table i ponovljene detekcije.

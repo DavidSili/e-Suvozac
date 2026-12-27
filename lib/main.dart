@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'live_signs.dart';
+import 'sign_samples.dart';
 import 'dart:convert';
 import 'dart:math' as math;
 import 'package:flutter/gestures.dart';
@@ -684,13 +686,36 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
     );
   }
 
+  SampleLocation? sampleLocation() {
+    final point = here, fix = lastFix;
+    if (point == null ||
+        fix == null ||
+        DateTime.now().difference(fix).inSeconds >= 10) {
+      return null;
+    }
+    return {
+      'latitude': point.latitude,
+      'longitude': point.longitude,
+      'fixUtc': fix.toUtc().toIso8601String(),
+      'accuracyMeters': fixAccuracy,
+      'headingDegrees': heading,
+      'speedKmh': speed,
+      'mappedLimitKmh': roadLimit?.kmh,
+      'limitSource': roadLimit?.source,
+    };
+  }
+
+  final liveKey = GlobalKey<LiveSignsState>();
   Future<void> showSettings() async {
+    await liveKey.currentState?.stop();
+    if (!mounted) return;
     var newSound = sound;
     final km = await showDialog<double>(
       context: context,
       builder: (_) => SchoolSettings(
         tracker.radiusKm,
         sound: sound,
+        location: sampleLocation,
         onSoundSaved: (value) => newSound = value,
       ),
     );
@@ -1019,6 +1044,7 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
                     ),
                   ),
                   const MapZoomSlider(),
+                  LiveSigns(key: liveKey, location: sampleLocation),
                   Align(
                     alignment: Alignment.bottomLeft,
                     child: Material(
