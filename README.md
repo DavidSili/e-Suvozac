@@ -23,6 +23,10 @@ Zameni ID_UREĐAJA vrednošću iz flutter devices. U VS Code možeš izabrati .t
 
 ## Prva proba
 
+Dok je aplikacija u prvom planu ekran ostaje uključen. Prelazak u pozadinu vraća uobičajeno vreme gašenja ekrana. Telefon možeš ručno da zaključaš.
+
+Plavo dugme ispod kompasa označava praćenje vozila. Prevlačenje mape ili dodir na plavo dugme uključuje slobodan pregled. Dodir na belo dugme vraća mapu na trenutnu lokaciju i ponovo uključuje praćenje. Zumiranje prstima, točkićem, dvostrukim dodirom ili slajderom zadržava izabrani režim. Pregled ostaje aktivan i kad se vratiš u aplikaciju dok ista sesija radi.
+
 1. Mapa počinje u Beogradu. Dodirni dugme za lokaciju i dozvoli preciznu lokaciju tokom korišćenja aplikacije.
 2. Dugim pritiskom na mapu unesi ograničenje, zonu škole, rupu ili drugi znak. Ponovo otvori aplikaciju i proveri spisak Oznake.
 3. U emulatoru simuliraj vožnju prema oznaci. U krugu od 150 m udaljenost se prikazuje dok prilaziš oznaci i nestaje nakon prolaska. Udaljenost je pravolinijska pa se može pojaviti i oznaka iz paralelne ulice. Aktivna ograničenja prate se nezavisno. Dodir na znak u zaglavlju otvara detalje o proceni za Srbiju.
@@ -190,7 +194,33 @@ Na snimcima sa lokalnih puteva porediti modele za evropske znakove, uključujuć
 
 ## Lokalna laboratorija za poređenje modela
 
-Na Windows-u sa Node.js i npm pokreni [tool/lab.cmd](tool/lab.cmd). Pri prvom pokretanju skripta preuzima ONNX Runtime i dva modela u `.tools`. Server proverava SHA-256 oba modela. Otvori [lokalni panel](http://127.0.0.1:8765/) u Chrome-u ili Edge-u. Server se zaustavlja sa Ctrl+C.
+### Priprema za trening u Brave-u, Chrome-u ili Edge-u
+
+1. Kopiraj izvoz sa telefona u `temp/` pod originalnim imenom `e-Suvozac-….zip` i pokreni `tool/lab.cmd`. Otvara se [priprema za trening](http://127.0.0.1:8765/training.html). Ako prvi port koristi drugi program, koristi adresu iz prozora pokretača. U otvorenom panelu možeš kliknuti „Uvezi ZIP iz /temp/”. Originali ostaju sačuvani.
+2. Slike se porede po SHA-256 sadržaja. Identična fotografija iz novog izvoza zadržava prvi zapis i postojeće ispravke. Vizuelno slične fotografije ostaju zasebni kadrovi. Novi snimci se lokalno analiziraju pomoću YOLO26s i D-FINE. Podrazumevani prikaz prvo nudi kadrove sa detekcijama od najmanje 40%. Predlozi modela su nacrti.
+3. Klikni na žuti okvir ili stavku desno. **P** potvrđuje vrstu, **K** otvara pretraživ katalog, a **X** odbacuje lažnu detekciju. Katalog ima 56 radnih klasa sa pojednostavljenim simbolima. Za ograničenje visine izaberi klasu i unesi npr. „4,5 m”. Dodatni tekst se čuva uz oznaku i u manifestu. Za obučavanje detektora koristi se klasa, bez čitanja dodatnog teksta.
+4. Prevuci okvir oko svakog propuštenog znaka. **N** omogućava crtanje preko postojećeg okvira. Pomeri okvir prevlačenjem ili promeni veličinu povlačenjem belog ugla. Zumiraj točkićem, pomeraj sliku držeći razmak. **Ctrl+Z** poništava poslednju izmenu na otvorenom kadru. **Esc** ili klik izvan prozora zatvara katalog.
+5. **Enter** završava pregled i prelazi na sledeći nezavršen kadar. Potvrdi i slike na kojima zaista nema znakova. Strelice menjaju kadar bez završavanja. Nacrti se čuvaju automatski, a poslednji kadar u pregledaču. Izmena završenog kadra vraća ga u nacrte dok ponovo ne potvrdiš završetak.
+6. „Statistika” prikazuje potvrđene oznake iz završenih kadrova. „Izvezi za YOLO” pravi zasebnu fasciklu za svaki izvoz cele završene kolekcije, uključujući prazne oznake za proverene negativne primere. Prva grupa ide u train, druga u val, treća u test. Kasniji izvozi zadržavaju raspodelu postojećih vožnji. Snimci bez identifikatora vožnje grupišu se po UTC datumu. Završi primere sa znakovima iz bar dve vožnje pre treninga i izdvoji treću za nezavisnu proveru.
+
+Lokalna zbirka je u `.tools/training/`. Kopiraj je na sigurno mesto za rezervnu kopiju, posebno `reviews/` i `splits.json`. ZIP sa telefona ne sadrži naknadne ispravke. Fotografije mogu sadržati lica i tablice. U `exports/` su pripremljene fotografije, normalizovani YOLO okviri, `data.yaml` i `manifest.json`. Pokretanje obuke i postavljanje treniranog modela na telefon su odvojeni koraci. Podaci iz ove zbirke su zasebni od ručnog pregleda u staroj laboratoriji.
+
+### Trening, verzije i Android
+
+Na ovom računaru je radno okruženje pripremljeno. Na novom Windows računaru instaliraj Node.js i uv, pokreni `tool/setup-trainer.cmd`, a zatim `tool/lab.cmd`. Instalacija preuzima Python 3.12, PyTorch, Ultralytics i početni YOLO11n. Uz prepoznatu NVIDIA instalaciju preuzima se CUDA varijanta PyTorcha. Za sam trening računar koristi GPU kada je dostupan ili CPU. Instalacija i preuzimanje težina zahtevaju internet. Slike i oznake obrađuju se lokalno.
+
+1. U „Priprema za trening” završi kadrove iz različitih vožnji. Pokušaj da u svakoj grupi imaš više primera istih vrsta znakova u različitim uslovima. Dodaj i proverene kadrove bez znakova. Izaberi „Izvezi za YOLO” za novi presek zbirke. Naknadne ispravke ulaze tek u sledeći izvoz.
+2. Otvori „Trening i modeli”. Izaberi izvoz, početne težine i broj epoha. Za prvi trening koristi YOLO11n. Za dalje usavršavanje izaberi uspešnu verziju iz istorije. Podrazumevano je 30 epoha i grupa od 4 slike. Ako nema dovoljno GPU memorije, pokušaj grupu od 2 ili 1. Jedna epoha je jedan prolazak kroz trening skup. Slike se ne preslikavaju horizontalno jer to menja značenje strelica i brojeva.
+3. Klikni „Pokreni trening”. Prati fazu, uređaj, broj epoha i metrike. Možeš zatvoriti dijalog ili karticu dok proces radi. Za prekid koristi dugme u panelu. Završenim verzijama se pristupa i posle ponovnog pokretanja laboratorije. Čuvaj `.tools/training/runs/` i `.tools/training/exports/` zajedno sa ostatkom zbirke. U fascikli verzije su `train.log`, konfiguracija, metrike, najbolje težine i mobilni paket.
+4. Kada je izabrana prethodna verzija, obe se ocenjuju na istom skupu novog izvoza. Panel prikazuje preciznost, odziv, mAP50 i mAP50–95. Više vrednosti znače bolji rezultat po datoj meri. Ako test nema oznake, koristi se validacija koja je služila i izboru težina. Takvi rezultati nisu nezavisna procena kvaliteta. Prvi trening od osnovnog YOLO11n nema prethodni model sa našim klasama za poređenje.
+5. Preuzmi `.esmodel` i prenesi ga na telefon ili izaberi „Kopiraj na USB telefon” za jedan povezan fizički uređaj sa odobrenim USB otklanjanjem grešaka i instaliranim ADB-om. Paket završava u fascikli Download. U aplikaciji otvori **Podešavanja → Proba čitanja znakova → Uvezi moj model**. Uvozi samo sopstvene pakete. Aplikacija proverava kontrolnu sumu, redosled klasa, oblik izlaza i probno izvršavanje. Kontrolna suma ne dokazuje poreklo paketa.
+6. Kratki identifikator u listi na telefonu odgovara identifikatoru verzije u panelu. Izbor ranije verzije vraća taj model za fotografije i kameru uživo. Možeš ponovo izabrati ugrađene detektore. Kompatibilne verzije ESUV1 ne zahtevaju novi APK. Modeli su probni i ne menjaju ograničenja na mapi.
+
+ESUV1 sadrži zaglavlje, SHA-256, redosled 56 klasa iz kataloga i ONNX sa ulazom 1 × 3 × 640 × 640 i izlazom 1 × 60 × 8400. Promena redosleda ili broja klasa zahteva usklađivanje sa telefonom. Za dokumentaciju pogledaj [Ultralytics izvoz](https://docs.ultralytics.com/modes/export/) i [događaje tokom treninga](https://docs.ultralytics.com/usage/callbacks/).
+
+### Pokretanje i poređenje modela
+
+Na Windows-u sa Node.js i npm pokreni [tool/lab.cmd](tool/lab.cmd). Pri prvom pokretanju skripta preuzima ONNX Runtime i dva modela u `.tools`. Server proverava SHA-256 oba modela. Pokretač otvara laboratoriju u podrazumevanom pregledaču i koristi postojeću instancu ako već radi. Ako drugi servis zauzima port 8765, pokretač pokušava sledeće portove zaključno sa 8775. Za rad sa fasciklama koristi Chrome ili Edge i adresu ispisanu u prozoru pokretača. Server se zaustavlja sa Ctrl+C u prozoru u kom je pokrenut.
 
 Izaberi svoju sliku ili video, nalepi sliku preko Ctrl+V ili izaberi „Uzmi kadar iz pregleda” za otvoreni kadar sa telefona. Server obrađuje samo umanjene kadrove u memoriji na ovom računaru. Pauziraj video za pregled pojedinačnog kadra. Klizač filtrira postojeće detekcije, a promena svetline pokreće novu analizu. Zatamnjenje ne simulira šum, odsjaj i zamućenje noćne vožnje.
 

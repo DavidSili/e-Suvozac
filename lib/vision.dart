@@ -1,4 +1,6 @@
 import 'dart:io';
+import 'package:flutter/foundation.dart' show compute;
+import 'local_model.dart';
 import 'dart:typed_data' show Float32List;
 import 'package:crypto/crypto.dart';
 import 'package:flutter/services.dart';
@@ -9,6 +11,7 @@ import 'sign_samples.dart';
 import 'sign_reader.dart';
 
 enum Detector {
+  custom('Moj model', 'custom', '', '', '', 0),
   basic('Krugovi + OCR', liveModel, '', '', '', 0),
   yolo23(
     'YOLO26s',
@@ -29,25 +32,108 @@ enum Detector {
 
   const Detector(
     this.title,
-    this.version,
+    this._version,
     this.repo,
     this.remote,
     this.hash,
     this.bytes,
   );
-  final String title, version, repo, remote, hash;
+  final String title, _version, repo, remote, hash;
+  static String _localId = '';
+  String get version => this == custom ? _localId : _version;
+  String get fileId => this == custom ? _localId : name;
   final int bytes;
   static const channel = MethodChannel('rs.esuvozac/vision');
   static const key = 'signDetector';
-  static Detector selected(SharedPreferences prefs) => values.firstWhere(
-    (m) => m.version == prefs.getString(key),
-    orElse: () => basic,
-  );
+  static Detector selected(SharedPreferences prefs) {
+    final id = prefs.getString(key);
+    if (id != null && localIdPattern.hasMatch(id)) {
+      _localId = id;
+      return custom;
+    }
+    return values.firstWhere(
+      (m) => m != custom && m.version == id,
+      orElse: () => basic,
+    );
+  }
+
+  static Future<Directory> localRoot() async =>
+      Directory((await channel.invokeMethod<String>('root'))!);
+  static Future<List<String>> localVersions() async {
+    final root = await localRoot();
+    if (!await root.exists()) return [];
+    final files = await root
+        .list(followLinks: false)
+        .where((f) => f is File && f.path.endsWith('.onnx'))
+        .toList();
+    return files
+        .map((f) => f.uri.pathSegments.last.replaceFirst('.onnx', ''))
+        .where(localIdPattern.hasMatch)
+        .toList();
+  }
+
+  static Future<String?> importLocal() async {
+    final path = await SignSamples.channel.invokeMethod<String>('model');
+    if (path == null) return null;
+    final temp = File(path);
+    try {
+      final decoded = await compute(
+        decodeModelPackage,
+        await temp.readAsBytes(),
+      );
+      final root = await localRoot();
+      await root.create(recursive: true);
+      final target = File('${root.path}/${decoded.id}.onnx');
+      if (!await target.exists()) {
+        final part = File('${target.path}.part');
+        try {
+          await part.writeAsBytes(decoded.bytes, flush: true);
+          await part.rename(target.path);
+          try {
+            await verifyLocal(decoded.id);
+          } catch (_) {
+            await target.delete();
+            rethrow;
+          }
+        } finally {
+          if (await part.exists()) await part.delete();
+        }
+      } else {
+        await verifyLocal(decoded.id);
+      }
+      return decoded.id;
+    } finally {
+      if (await temp.exists()) await temp.delete();
+    }
+  }
+
+  static Future<void> verifyLocal(String id) async {
+    if (!localIdPattern.hasMatch(id)) throw const FormatException();
+    final f = File('${(await localRoot()).path}/$id.onnx');
+    if ('local_${await sha256.bind(f.openRead()).first}' != id) {
+      throw const FormatException();
+    }
+    try {
+      await channel.invokeListMethod<Float32List>('detect', {
+        'model': id,
+        'width': 32,
+        'height': 32,
+        'rgba': Uint8List(32 * 32 * 4),
+        'live': true,
+      });
+    } finally {
+      await release();
+    }
+  }
+
   static Future<void> release() => channel.invokeMethod<void>('release');
   Future<File> file() async =>
-      File('${await channel.invokeMethod<String>("root")}/$name.onnx');
+      File('${await channel.invokeMethod<String>("root")}/$fileId.onnx');
   Future<bool> installed() async {
     if (this == basic) return true;
+    if (this == custom) {
+      return localIdPattern.hasMatch(fileId) && await (await file()).exists();
+    }
     final f = await file();
     return await f.exists() && await f.length() == bytes;
   }
@@ -120,7 +206,7 @@ enum Detector {
     required bool live,
   }) async {
     final rows = await channel.invokeListMethod<Float32List>('detect', {
-      'model': name,
+      'model': fileId,
       'width': width,
       'height': height,
       'rgba': pixels,
@@ -231,6 +317,35 @@ const _classes = [
   'HUMAN',
 ];
 const signLabels = {
+  'STOP': 'Obavezno zaustavljanje · STOP',
+  'PRIORITY': 'Put sa prvenstvom prolaza',
+  'NO_VEHICLES': 'Zabrana saobraćaja u oba smera',
+  'HEIGHT_LIMIT': 'Ograničenje visine',
+  'NO_TRUCK': 'Zabrana za teretna vozila',
+  'NO_PARKING': 'Zabranjeno parkiranje',
+  'NO_STOPPING': 'Zabranjeno zaustavljanje i parkiranje',
+  'END_SPEED': 'Prestanak ograničenja brzine',
+  'END_ALL': 'Prestanak svih zabrana',
+  'SCHOOL': 'Početak zone škole',
+  'SCHOOL_END': 'Kraj zone škole',
+  'BUMP': 'Veštačka izbočina na putu',
+  'PARKING': 'Parkiralište',
+  'ONE_WAY': 'Jednosmerna ulica',
+  'ROUNDABOUT': 'Kružni tok',
+  'TURN_LEFT': 'Obavezan smer levo',
+  'STRAIGHT': 'Obavezan smer pravo',
+  'KEEP_RIGHT': 'Obilaženje zdesna',
+  'KEEP_LEFT': 'Obilaženje sleva',
+  'EITHER_SIDE': 'Obilaženje sa obe strane',
+  'LEFT_CURVE': 'Krivina ulevo',
+  'CURVES': 'Više krivina',
+  'CHILDREN': 'Deca na putu',
+  'RAIL_CROSSING': 'Pružni prelaz',
+  'CROSSBUCK': 'Andrejin krst',
+  'UNEVEN': 'Neravan kolovoz',
+  'YELLOW_SIGNAL': 'Žuto svetlo',
+  'SUPPLEMENT': 'Dopunska tabla',
+  'OTHER': 'Drugi saobraćajni znak',
   'DANGER': 'Opasnost',
   'GIVE_WAY': 'Ustupanje prvenstva',
   'GREEN_SIGNAL': 'Zeleno svetlo',
@@ -272,15 +387,22 @@ List<SignCandidate> decodeObjects(
   final kept = <SignCandidate>[];
   rows.sort((a, b) => b[1].compareTo(a[1]));
   for (final row in rows) {
+    if (row.length != 6 || row[1] < .4 || !row.every((v) => v.isFinite)) {
+      continue;
+    }
     final id = row[0].toInt();
-    if (row[1] < .4 || !row.every((v) => v.isFinite)) continue;
+    if (model == Detector.custom && (id < 0 || id >= localClasses.length)) {
+      continue;
+    }
     if (model == Detector.yolo23 && (id < 1 || id > 21)) continue;
-    final label = model == Detector.yolo23
+    final label = model == Detector.custom
+        ? localClasses[id]
+        : model == Detector.yolo23
         ? _classes[id]
         : id == 0
         ? 'UNKNOWN'
         : 'TRAFFIC_LIGHT';
-    final speed = int.tryParse(label);
+    final speed = int.tryParse(label.replaceFirst('SPEED_', ''));
     final box = Rect.fromCenter(
       center: Offset(row[2], row[3]),
       width: row[4],

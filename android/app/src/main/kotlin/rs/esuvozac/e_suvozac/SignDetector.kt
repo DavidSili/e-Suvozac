@@ -14,7 +14,7 @@ import java.io.File
 import java.nio.ByteBuffer
 import java.nio.FloatBuffer
 
-/** Serial CPU inference on a background queue. Only local, pinned models are loaded. */
+/** Serial CPU inference on a background queue. Custom models use content-addressed names. */
 class SignDetector(private val root: File, messenger: BinaryMessenger) : AutoCloseable {
     private val channel = MethodChannel(messenger, "rs.esuvozac/vision",
         StandardMethodCodec.INSTANCE, messenger.makeBackgroundTaskQueue())
@@ -58,20 +58,31 @@ class SignDetector(private val root: File, messenger: BinaryMessenger) : AutoClo
 
     @Synchronized private fun detect(model: String, rgba: ByteArray, w: Int, h: Int, live: Boolean): List<FloatArray> {
         check(!closed)
-        require(model == "yolo23" || model == "tiny")
+        val custom = model.matches(Regex("local_[0-9a-f]{64}"))
+        require(model == "yolo23" || model == "tiny" || custom)
         require(w > 0 && h > 0 && w.toLong() * h * 4 == rgba.size.toLong())
         if (active != model) {
             release()
             OrtSession.SessionOptions().use {
                 it.setIntraOpNumThreads(3)
                 it.setInterOpNumThreads(1)
-                session = env.createSession(File(root, "$model.onnx").absolutePath, it)
+                val file = File(root, "$model.onnx")
+                session = if (custom) env.createSession(file.readBytes(), it)
+                          else env.createSession(file.absolutePath, it)
             }
             active = model
         }
         val net = checkNotNull(session)
-        val yolo = model == "yolo23"
-        val size = if (!yolo) 640 else if (live) 512 else 768
+        val yolo = model != "tiny"
+        val size = if (custom || !yolo) 640 else if (live) 512 else 768
+        if (custom) {
+            require(net.numInputs == 1L && net.numOutputs == 1L)
+            val info = net.inputInfo.values.first().info as ai.onnxruntime.TensorInfo
+            require(info.shape.contentEquals(longArrayOf(1,3,640,640)))
+            val out = net.outputInfo.values.first().info as ai.onnxruntime.TensorInfo
+            require(out.shape.contentEquals(longArrayOf(1,60,8400)))
+            require(out.type == ai.onnxruntime.OnnxJavaType.FLOAT)
+        }
         val scale = size.toFloat() / maxOf(w, h)
         val dx = if (yolo) (size - w*scale)/2 else 0f
         val dy = if (yolo) (size - h*scale)/2 else 0f
@@ -101,15 +112,16 @@ class SignDetector(private val root: File, messenger: BinaryMessenger) : AutoClo
             net.run(mapOf(net.inputNames.first() to tensor)).use { output ->
                 if (yolo) {
                     val buf = (output[0] as OnnxTensor).floatBuffer
-                    val n = buf.remaining()/27
+                    val classes = if (custom) 56 else 23
+                    val n = buf.remaining()/(4+classes)
                     for (i in 0 until n) {
                         var cls = -1
                         var score = 0.40f
-                        for (k in 0..22) {
+                        for (k in 0 until classes) {
                             val p = buf[(k+4)*n+i]
                             if (p > score) { score = p; cls = k }
                         }
-                        if (cls !in 1..21) continue // car and human are not signs
+                        if (cls < 0 || (!custom && cls !in 1..21)) continue
                         rows.add(floatArrayOf(cls.toFloat(),score,(buf[i]-dx)/scale,
                             (buf[n+i]-dy)/scale,buf[2*n+i]/scale,buf[3*n+i]/scale))
                     }

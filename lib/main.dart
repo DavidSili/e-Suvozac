@@ -14,6 +14,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'mark_form.dart';
 import 'map_view.dart';
+import 'map_tracking.dart';
 import 'road_mark.dart';
 import 'approach.dart';
 import 'road_limits.dart';
@@ -64,8 +65,7 @@ class HoleAlert extends StatelessWidget {
 }
 
 class MapWheelZoom extends StatelessWidget {
-  const MapWheelZoom({super.key, this.onZoom});
-  final VoidCallback? onZoom;
+  const MapWheelZoom({super.key});
 
   @override
   Widget build(BuildContext context) => Listener(
@@ -78,7 +78,6 @@ class MapWheelZoom extends StatelessWidget {
         final zoom = camera.clampZoom(
           camera.zoom - event.scrollDelta.dy.sign * 0.5,
         );
-        onZoom?.call();
         map.move(camera.focusedZoomCenter(event.localPosition, zoom), zoom);
       });
     },
@@ -208,7 +207,6 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
       saveView();
     }
     if (state == AppLifecycleState.paused) {
-      follow = false;
       stream?.cancel();
       stream = null;
     }
@@ -225,7 +223,8 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
   static const hintKey = 'map.addMarkHintDismissed';
   bool showHint = false;
   List<RoadMark> marks = [];
-  bool ready = false, follow = false, starting = false;
+  bool ready = false, starting = false;
+  final tracking = MapTracking();
   StreamSubscription<Position>? stream;
   Timer? expiry;
   LatLng? here;
@@ -430,14 +429,18 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
     message('U podešavanjima aplikacije izaberi Dozvole → Lokacija.');
   }
 
+  void toggleTracking() {
+    setState(() => tracking.setEnabled(needsPermission || !tracking.enabled));
+    if (tracking.enabled) locate();
+  }
+
   Future<void> locate({bool automatic = false, bool refresh = false}) async {
     if (starting) return;
-    follow = !automatic || pending == null;
     if (!refresh &&
         here != null &&
         lastFix != null &&
         DateTime.now().difference(lastFix!) < const Duration(seconds: 10)) {
-      if (follow) map.move(here!, map.camera.zoom);
+      tracking.followPosition(map, here!);
       if (stream != null) return;
     }
     starting = true;
@@ -527,7 +530,7 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
                   sound) {
                 playWarning();
               }
-              if (follow) map.move(here!, map.camera.zoom);
+              tracking.followPosition(map, here!);
             },
             onError: (_) => clearFix('GPS nedostupan'),
             onDone: () => clearFix('GPS zaustavljen'),
@@ -560,7 +563,7 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
     if (mark.kind == Kind.school || mark.kind.restriction) {
       setState(() {
         pending = mark;
-        follow = false;
+        tracking.setEnabled(false);
       });
     } else {
       await save([...marks, mark]);
@@ -600,7 +603,7 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
   }
 
   Future<void> inspect(RoadMark m) async {
-    follow = false;
+    setState(() => tracking.setEnabled(false));
     map.move(m.point, 17);
     final result = await showDialog<String>(
       context: context,
@@ -917,6 +920,19 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
                   },
                   onMapEvent: (event) {
                     if (!mounted || !mapReady) return;
+                    final wasTracking = tracking.enabled;
+                    tracking.handle(event);
+                    if (tracking.enabled != wasTracking) setState(() {});
+                    if (here != null &&
+                        tracking.needsCenter(event.camera, here!)) {
+                      WidgetsBinding.instance.addPostFrameCallback((_) {
+                        if (mounted &&
+                            here != null &&
+                            tracking.needsCenter(map.camera, here!)) {
+                          tracking.followPosition(map, here!);
+                        }
+                      });
+                    }
                     viewTimer?.cancel();
                     viewTimer = Timer(
                       const Duration(milliseconds: 350),
@@ -924,9 +940,6 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
                     );
                   },
                   maxZoom: 19,
-                  onPositionChanged: (_, gesture) {
-                    if (gesture) follow = false;
-                  },
                   onTap: (_, point) => setMarkDirection(point),
                   onLongPress: (_, point) {
                     if (ready && pending == null) add(point);
@@ -1020,26 +1033,15 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
                         ),
                     ],
                   ),
-                  MapWheelZoom(onZoom: () => follow = false),
+                  const MapWheelZoom(),
                   const MapCompass(),
                   Align(
                     alignment: Alignment.topRight,
                     child: Padding(
                       padding: const EdgeInsets.only(top: 68, right: 12),
-                      child: Material(
-                        shape: const CircleBorder(),
-                        color: Colors.white,
-                        elevation: 3,
-                        child: IconButton(
-                          tooltip: 'Moja lokacija',
-                          onPressed: () => locate(),
-                          icon: Icon(
-                            Icons.my_location,
-                            color: here != null
-                                ? Colors.blue
-                                : Colors.teal.shade800,
-                          ),
-                        ),
+                      child: MapFollowButton(
+                        active: tracking.enabled && !needsPermission,
+                        onPressed: toggleTracking,
                       ),
                     ),
                   ),

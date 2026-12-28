@@ -13,11 +13,22 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import android.view.InputDevice
 import android.view.MotionEvent
+import android.view.WindowManager
 import io.flutter.embedding.android.FlutterActivity
 import kotlin.math.abs
 import kotlin.math.sign
 
 class MainActivity : FlutterActivity() {
+    override fun onResume() {
+        super.onResume()
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    }
+
+    override fun onPause() {
+        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        super.onPause()
+    }
+
     private var detector: SignDetector? = null
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
         detector?.close()

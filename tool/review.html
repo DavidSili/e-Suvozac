@@ -50,9 +50,10 @@ input,select{width:100%;margin:5px 0 16px}label,small{color:#496272}
 </style>
 <header><img src="volan.svg" alt="" width="36" height="36"><strong>e-Suvozač · Pregled znakova</strong><button id="open">Otvori fasciklu</button><button id="receipt" disabled>Potvrda prenosa</button></header>
 <main>
+<a id="trainLink" href="/training.html" hidden style="margin-bottom:16px;padding:12px 18px;border-radius:10px;background:#00766e;color:white;text-decoration:none">Otvori pripremu za trening →</a>
 <article id="lab"><details>
 <summary>Laboratorija · YOLO26s i D-FINE</summary>
-<p id="offline">Pokreni tool/lab.cmd i otvori <a href="http://127.0.0.1:8765/">lokalnu laboratoriju</a>.</p>
+<p id="offline">Pokreni tool/lab.cmd. Ako se laboratorija ne otvori automatski, otvori adresu ispisanu u prozoru pokretača.</p>
 <div id="online" hidden>
 <nav><input type="file" id="media" accept="image/*,video/*" aria-label="Slika ili video">
 <b>ili nalepi sliku (Ctrl+V)</b><button id="frame">Uzmi kadar iz pregleda</button></nav>
@@ -269,5 +270,6 @@ el('finish').onclick=async()=>{
 window.onbeforeunload=e=>{if(dirty){e.preventDefault();e.returnValue=''}}
 </script>
 <script src="route.js"></script>
+<script src="boxes.js"></script>
 <script src="lab.js"></script>
 </html>

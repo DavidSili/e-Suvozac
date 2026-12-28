@@ -55,8 +55,39 @@ class _SignLabState extends State<SignLab> {
   bool collect = false;
   SharedPreferences? prefs;
   Detector model = Detector.basic;
+  List<String> localIds = [];
   List<SignCandidate> found = [];
   double? progress;
+
+  Future<void> selectLocal([String? existing]) async {
+    if (busy || prefs == null) return;
+    setState(() {
+      busy = true;
+      message = null;
+    });
+    try {
+      final id = existing ?? await Detector.importLocal();
+      if (id == null || !mounted) return;
+      if (existing != null) await Detector.verifyLocal(id);
+      if (!mounted) return;
+      if (!await prefs!.setString(Detector.key, id)) {
+        throw const FormatException();
+      }
+      localIds = {id, ...localIds}.toList();
+      model = Detector.selected(prefs!);
+      found = [];
+      speeds.clear();
+      image?.dispose();
+      image = null;
+      message =
+          'Izabran je model ${id.substring(6, 18)} za kameru i fotografije.';
+    } catch (_) {
+      message =
+          'Uvoz ili provera modela nije uspela. Proveri .esmodel paket i slobodan prostor. Prethodni izbor je zadržan.';
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
 
   Future<void> selectModel(Detector? choice) async {
     if (choice == null || busy || choice == model) return;
@@ -131,11 +162,18 @@ class _SignLabState extends State<SignLab> {
   @override
   void initState() {
     super.initState();
-    SharedPreferences.getInstance().then((value) {
+    SharedPreferences.getInstance().then((value) async {
+      final versions = await Detector.localVersions().catchError(
+        (_) => <String>[],
+      );
       if (mounted) {
         setState(() {
           prefs = value;
           model = Detector.selected(value);
+          localIds = versions;
+          if (model == Detector.custom && !localIds.contains(model.version)) {
+            model = Detector.basic;
+          }
           collect = value.getBool(key) ?? false;
         });
       }
@@ -269,22 +307,52 @@ class _SignLabState extends State<SignLab> {
             'Koristi dok si parkiran. Rezultat je probni i ne menja ograničenje ni upozorenja na mapi.',
           ),
           const SizedBox(height: 16),
-          DropdownButton<Detector>(
-            value: model,
+          DropdownButton<String>(
+            value: model.version,
             isExpanded: true,
             items: [
-              for (final d in Detector.values)
-                DropdownMenuItem(value: d, child: Text(d.title)),
+              for (final d in Detector.values.where(
+                (d) => d != Detector.custom,
+              ))
+                DropdownMenuItem(value: d.version, child: Text(d.title)),
+              for (final id in localIds)
+                DropdownMenuItem(
+                  value: id,
+                  child: Text('Moj model · ${id.substring(6, 18)}'),
+                ),
             ],
-            onChanged: busy || prefs == null ? null : selectModel,
+            onChanged: busy || prefs == null
+                ? null
+                : (id) {
+                    if (id == null) return;
+                    if (localIds.contains(id)) {
+                      selectLocal(id);
+                    } else {
+                      selectModel(
+                        Detector.values.firstWhere(
+                          (d) => d != Detector.custom && d.version == id,
+                        ),
+                      );
+                    }
+                  },
           ),
           Text(switch (model) {
+            Detector.custom =>
+              'Lokalni model · 56 klasa. Izaberi drugu verziju iz liste za povratak.',
             Detector.basic => 'Crveni krugovi i brojevi od 10 do 130.',
             Detector.yolo23 =>
               'Probno prepoznavanje znakova i svetala. Jednosmerna ulica još nije podržana.',
             Detector.tiny =>
               'Pronalazi znakove i semafore bez čitanja sadržaja.',
           }),
+          OutlinedButton.icon(
+            onPressed: busy || prefs == null ? null : () => selectLocal(),
+            icon: const Icon(Icons.file_open),
+            label: const Text('Uvezi moj model (.esmodel)'),
+          ),
+          const Text(
+            'Uvozi samo pakete iz svoje laboratorije. Ranije verzije ostaju dostupne u listi.',
+          ),
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
             title: const Text('Čuvaj za učenje'),

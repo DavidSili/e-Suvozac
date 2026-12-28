@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="sr-Latn">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>e-Suvozač · Priprema za trening</title>
+<link rel="icon" href="volan.svg">
+<link rel="stylesheet" href="training.css">
+<header><img src="volan.svg" width="34" alt=""><b>e-Suvozač</b><a href="/">Laboratorija</a><strong>Priprema za trening</strong>
+<button id="help">Prečice</button><button id="stats">Statistika</button><button id="export">Izvezi za YOLO</button><button id="jobs" class="primary">Trening i modeli</button></header>
+<main>
+<aside class="queue">
+<h2>Kolekcija</h2><div id="progress"></div><progress id="bar" max="1" value="0"></progress>
+<button id="scan">↻ Uvezi ZIP iz /temp/</button><small id="importInfo"></small>
+<select id="route" aria-label="Vožnja"><option value="">Sve vožnje</option></select>
+<select id="filter" aria-label="Prikaz kadrova">
+<option value="all">Prvo sa detekcijama</option><option value="pending">Nezavršeni</option><option value="detected">Sa detekcijama</option><option value="empty">Bez detekcija</option><option value="done">Završeni</option><option value="order">Hronološki</option>
+</select>
+<input id="number" type="search" placeholder="Broj kadra ili ID" aria-label="Pretraga kadra">
+<div id="queueInfo"></div><div id="frames"></div>
+</aside>
+<section>
+<nav><button id="prev" title="Prethodni (←)">←</button><button id="next" title="Sledeći (→)">→</button><b id="title">Učitavam…</b>
+<button id="minus">−</button><button id="reset" title="Cela slika">100%</button><button id="plus">+</button></nav>
+<div id="stage"><canvas id="photo"></canvas><div id="empty">Učitavam kolekciju…</div></div>
+<footer><small id="meta"></small><small id="saveState" role="status"></small></footer>
+</section>
+<aside class="inspector">
+<h2>Oznake <span id="amount"></span></h2>
+<div id="objects"></div>
+<div id="editor" hidden>
+<div id="cropFrame"><canvas id="crop" width="320" height="160"></canvas></div>
+<button id="choose" class="wide">Izaberi znak</button>
+<input id="value" class="wide" maxlength="120" placeholder="Vrednost ili tekst, npr. 4,5 m" aria-label="Vrednost ili tekst na znaku">
+<div class="pair"><button id="accept">✓ Potvrdi</button><button id="reject">✕ Nije znak</button></div>
+</div>
+<div class="pair"><button id="draw">＋ Okvir</button><button id="undo">↶ Poništi</button></div>
+<small>Prevuci preko znaka da dodaš okvir. Točkić zumira. Drži razmak i prevuci za pomeranje slike.</small>
+<div id="notice" role="status"></div>
+<div class="bottom"><button id="finish" class="primary wide">Završi i nastavi →</button>
+<small id="hint">Završi kadar tek kad su svi vidljivi znakovi označeni.</small></div>
+</aside></main>
+<dialog id="picker"><div class="inside"><nav><h2>Izaberi znak</h2><button class="dismiss" aria-label="Zatvori">✕</button></nav>
+<input id="search" placeholder="Pretraži znakove, npr. 30, STOP, škola…" autocomplete="off">
+<div id="groups"></div><div id="catalog"></div></div></dialog>
+<dialog id="popup"><div class="inside"><nav><h2 id="heading"></h2><button class="dismiss" aria-label="Zatvori">✕</button></nav><div id="info"></div></div></dialog>
+<dialog id="models"><div class="inside">
+<nav><h2>Trening i modeli</h2><button class="dismiss" aria-label="Zatvori">✕</button></nav>
+<div class="jobOptions">
+<label>Skup podataka<select id="dataset"></select></label>
+<label>Početna verzija<select id="parentModel"></select></label>
+<label>Epohe<input id="epochs" type="number" min="1" max="300" value="30"></label>
+<label>Grupa<select id="batch"><option>1</option><option>2</option><option selected>4</option><option>8</option><option>16</option></select></label>
+</div>
+<p id="datasetInfo"></p>
+<button id="train" class="primary" disabled>Pokreni trening</button>
+<button id="stopTrain" hidden>Prekini trening</button>
+<p id="jobMessage" role="status"></p>
+<div id="versions"></div>
+<small>Za telefon preuzmi .esmodel, prenesi ga na Android i otvori Podešavanja → Proba čitanja znakova → Uvezi moj model. Za povratak izaberi raniju verziju na telefonu.</small>
+</div></dialog>
+<script src="catalog.js"></script><script src="training.js"></script><script src="models.js"></script>
+</html>

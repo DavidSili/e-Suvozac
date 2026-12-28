@@ -4,7 +4,32 @@ const path = require('node:path')
 const {createHash} = require('node:crypto')
 const root = path.resolve(__dirname, '../.tools')
 const ort = require(path.join(root,'yolotest/node_modules/onnxruntime-node'))
-const host = '127.0.0.1:8765'
+const firstPort = 8765
+const lastPort = 8775
+const address = port=>'127.0.0.1:'+port
+
+async function existingLab(port){
+  const script=fs.readFileSync(path.join(__dirname,'training.js'))
+  try{
+    const response=await fetch('http://'+address(port)+'/training.js',{
+      redirect:'error',signal:AbortSignal.timeout(1000)
+    })
+    if(!response.ok||Number(response.headers.get('content-length'))!==script.length){
+      await response.body?.cancel()
+      return false
+    }
+    return script.equals(Buffer.from(await response.arrayBuffer()))
+  }catch{return false}
+}
+
+function showLab(port,running){
+  const url='http://'+address(port)+'/training.html'
+  console.log(running?'Laboratorija već radi.':'Laboratorija je pokrenuta.',url)
+  if(process.argv.includes('--open')&&process.platform==='win32'){
+    require('node:child_process').execFile('explorer.exe',[url],{windowsHide:true})
+      .on('error',()=>console.log('Otvori adresu u pregledaču.'))
+  }
+}
 const labels = 'CAR DANGER GIVE_WAY GREEN_SIGNAL SHARP_LEFT NO_ENTRY NO_OVERTAKING NO_TRUCK_OVERTAKING PEDESTRIAN RED_SIGNAL RIGHT_CURVE SHARP_RIGHT ROAD_WORK 100 120 30 50 60 70 80 STOP TURN_RIGHT HUMAN'.split(' ')
 const models = [
   ['road23.onnx','0546d5ee0d99b3c86f3d62c4f73f7260aab49b3083356074b78cd75e6b3c8d21',768],
@@ -37,22 +62,41 @@ async function detect(session, n, rgba, yolo) {
   return {hits:hits.sort((a,b)=>b.score-a.score),ms:Math.round(performance.now()-start)}
 }
 
-async function main(){
+async function loadSessions(){
   const sessions=[]
   for(const [file,hash] of models){
     const bytes=fs.readFileSync(path.join(root,file))
     if(createHash('sha256').update(bytes).digest('hex')!==hash) throw Error('Pogrešan model '+file)
     sessions.push(await ort.InferenceSession.create(bytes,{intraOpNumThreads:3}))
   }
+  return sessions
+}
+async function main(){
+  if(await existingLab(firstPort))return showLab(firstPort,true)
+  const sessions=await loadSessions()
   const files=new Map([['review.html','text/html'],['lab.js','text/javascript'],['volan.svg','image/svg+xml'],['volan.png','image/png']])
   files.set('route.js','text/javascript')
+  for(const file of ['boxes.js','training.js','catalog.js'])files.set(file,'text/javascript')
+  files.set('training.html','text/html')
+  files.set('training.css','text/css')
+  const training=require('./training.cjs').createTraining({sessions,models,detect})
+  const jobs=require('./model-jobs.cjs').modelJobs(path.join(root,'training'))
+  files.set('models.js','text/javascript')
   let busy=false
-  http.createServer(async(req,res)=>{
+  const server=http.createServer(async(req,res)=>{
+    const host=address(req.socket.localPort)
     const fail=status=>{res.writeHead(status);res.end()}
     res.setHeader('Cache-Control','no-store')
     res.setHeader('X-Frame-Options','DENY')
     if(req.headers.host!==host) return fail(403)
-    const file=req.url==='/'?'review.html':req.url.slice(1)
+    if(req.url.startsWith('/training/')){
+      if(req.headers['x-lab']!=='training'||(req.headers.origin&&req.headers.origin!=='http://'+host)||
+        (req.method==='POST'&&req.headers.origin!=='http://'+host))return fail(403)
+      try{await (req.url.startsWith('/training/jobs/')?jobs:training).handle(req,res)}
+      catch(error){res.writeHead(400);res.end(JSON.stringify({error:error.message}))}
+      return
+    }
+    const file=req.url.slice(1).split('?')[0]||'review.html'
     if(req.method==='GET' && files.has(file)){
       res.setHeader('Content-Type',files.get(file)+'; charset=utf-8')
       return res.end(fs.readFileSync(path.join(__dirname,file)))
@@ -72,6 +116,28 @@ async function main(){
       res.end(JSON.stringify(result.map((item,i)=>({...item,sha256:models[i][1]}))))
     } catch(error){console.error(error.message);fail(500)}
     finally{busy=false}
-  }).listen(8765,'127.0.0.1',()=>console.log('Otvori http://'+host))
+  })
+  function listen(port){
+    async function failed(error){
+      server.off('listening',ready)
+      if(error.code==='EADDRINUSE'){
+        if(await existingLab(port))return showLab(port,true)
+        console.log('Port '+port+' koristi drugi servis.')
+        if(port<lastPort)return listen(port+1)
+      }
+      console.error('Pokretanje laboratorije nije uspelo.',error.message)
+      process.exitCode=1
+    }
+    function ready(){
+      server.off('error',failed)
+      showLab(port,false)
+      training.scan()
+    }
+    server.once('error',failed)
+    server.once('listening',ready)
+    server.listen(port,'127.0.0.1')
+  }
+  listen(firstPort)
 }
-main().catch(error=>{console.error(error);process.exitCode=1})
+module.exports={loadSessions,detect,models}
+if(require.main===module)main().catch(error=>{console.error(error);process.exitCode=1})
