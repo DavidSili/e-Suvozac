@@ -3,6 +3,23 @@ import 'package:e_suvozac/sign_reader.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('Taman obod sa svetlijim centrom prolazi, crvena svetla ne', () {
+    final pixels = Uint8List(100 * 100 * 4);
+    for (final center in [92, 15]) {
+      for (var i = 0; i < 10000; i++) {
+        final x = i % 100 - 50, y = i ~/ 100 - 50, d = x * x + y * y;
+        final ring = d <= 1600 && d >= 900;
+        final background = d < 900 ? center : 12;
+        pixels[4 * i] = ring ? 64 : background;
+        pixels[4 * i + 1] = pixels[4 * i + 2] = ring ? 21 : background;
+        pixels[4 * i + 3] = 255;
+      }
+      expect(
+        findRings((pixels: pixels, width: 100, height: 100)).length,
+        center == 92 ? 1 : 0,
+      );
+    }
+  });
   test('Prihvata samo jednu podržanu brzinu', () {
     for (var speed = 10; speed <= 130; speed += 10) {
       expect(readSpeed(' $speed\n'), speed);

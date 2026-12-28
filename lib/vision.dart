@@ -1,0 +1,310 @@
+import 'dart:io';
+import 'dart:typed_data' show Float32List;
+import 'package:crypto/crypto.dart';
+import 'package:flutter/services.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart';
+import 'collection_stats.dart';
+import 'sign_samples.dart';
+import 'sign_reader.dart';
+
+enum Detector {
+  basic('Krugovi + OCR', liveModel, '', '', '', 0),
+  yolo23(
+    'YOLO26s',
+    'yolo26s-23-0546d5ee+stop-ocr-v1',
+    'kenantabak/yolo26s-highway-traffic-signs-23class-tr',
+    'best.onnx',
+    '0546d5ee0d99b3c86f3d62c4f73f7260aab49b3083356074b78cd75e6b3c8d21',
+    38089296,
+  ),
+  tiny(
+    'D-FINE',
+    'dfine-nano-556855eb',
+    'tinylens/traffic-sign-light-detector-small',
+    'onnx/model_quantized.onnx',
+    '556855eb8c445446203a15737363631c72197544a4d5f2777ba0b543f3139c7f',
+    7106525,
+  );
+
+  const Detector(
+    this.title,
+    this.version,
+    this.repo,
+    this.remote,
+    this.hash,
+    this.bytes,
+  );
+  final String title, version, repo, remote, hash;
+  final int bytes;
+  static const channel = MethodChannel('rs.esuvozac/vision');
+  static const key = 'signDetector';
+  static Detector selected(SharedPreferences prefs) => values.firstWhere(
+    (m) => m.version == prefs.getString(key),
+    orElse: () => basic,
+  );
+  static Future<void> release() => channel.invokeMethod<void>('release');
+  Future<File> file() async =>
+      File('${await channel.invokeMethod<String>("root")}/$name.onnx');
+  Future<bool> installed() async {
+    if (this == basic) return true;
+    final f = await file();
+    return await f.exists() && await f.length() == bytes;
+  }
+
+  Future<bool> importFile() async {
+    final path = await SignSamples.channel.invokeMethod<String>('model');
+    if (path == null) return false;
+    final temp = File(path);
+    try {
+      if (await temp.length() != bytes ||
+          (await sha256.bind(temp.openRead()).first).toString() != hash) {
+        throw const FormatException();
+      }
+      await temp.rename((await file()).path);
+      return true;
+    } finally {
+      if (await temp.exists()) await temp.delete();
+    }
+  }
+
+  Future<void> install(void Function(double) progress) async {
+    if (this == basic) return;
+    final target = await file();
+    if (await installed() &&
+        (await sha256.bind(target.openRead()).first).toString() == hash) {
+      return;
+    }
+    final tmp = File('${target.path}.part');
+    final client = HttpClient()
+      ..connectionTimeout = const Duration(seconds: 20);
+    try {
+      final req = await client.getUrl(
+        Uri.https('huggingface.co', '/$repo/resolve/main/$remote', {
+          'download': 'true',
+        }),
+      );
+      final response = await req.close().timeout(const Duration(seconds: 40));
+      if (response.statusCode != 200) {
+        throw HttpException('HTTP ${response.statusCode}');
+      }
+      final output = tmp.openWrite();
+      var length = 0;
+      try {
+        await output.addStream(
+          response.timeout(const Duration(seconds: 30)).map((chunk) {
+            length += chunk.length;
+            if (length > bytes) throw const FormatException();
+            progress(length / bytes);
+            return chunk;
+          }),
+        );
+      } finally {
+        await output.close();
+      }
+      if (length != bytes ||
+          (await sha256.bind(tmp.openRead()).first).toString() != hash) {
+        throw const FormatException();
+      }
+      await tmp.rename(target.path);
+    } finally {
+      client.close(force: true);
+      if (await tmp.exists()) await tmp.delete();
+    }
+  }
+
+  Future<List<SignCandidate>> detect(
+    Uint8List pixels,
+    int width,
+    int height, {
+    required bool live,
+  }) async {
+    final rows = await channel.invokeListMethod<Float32List>('detect', {
+      'model': name,
+      'width': width,
+      'height': height,
+      'rgba': pixels,
+      'live': live,
+    });
+    final results = decodeObjects(
+      this,
+      rows!,
+      Size(width.toDouble(), height.toDouble()),
+    );
+    if (this == yolo23 && (!live || results.any((s) => s.code == 'NO_ENTRY'))) {
+      final reader = TextRecognizer();
+      try {
+        final text = await reader.processImage(
+          InputImage.fromBitmap(bitmap: pixels, width: width, height: height),
+        );
+        for (final block in text.blocks) {
+          for (final line in block.lines) {
+            if (line.text.trim().toUpperCase() == 'STOP') {
+              checkStop(results, line.boundingBox, pixels, width, height);
+            }
+          }
+        }
+      } on PlatformException {
+        // Keep native detections if OCR is unavailable.
+      } finally {
+        await reader.close();
+      }
+    }
+    return results;
+  }
+}
+
+// Require a red field above and below the lettering to reject road markings.
+void checkStop(
+  List<SignCandidate> results,
+  Rect text,
+  Uint8List rgba,
+  int width,
+  int height,
+) {
+  if (text.width < 20 ||
+      text.height < 6 ||
+      text.width < text.height * 1.35 ||
+      text.width > text.height * 6) {
+    return;
+  }
+  for (final side in [-1, 1]) {
+    final y = (text.center.dy + side * text.width * .32).round();
+    if (y < 0 || y >= height) return;
+    var red = 0;
+    for (var i = -4; i <= 4; i++) {
+      final x = (text.center.dx + text.width * i / 12).round();
+      if (x < 0 || x >= width) return;
+      final p = 4 * (y * width + x);
+      if (rgba[p] > 55 &&
+          rgba[p] > rgba[p + 1] * 1.4 &&
+          rgba[p] > rgba[p + 2] * 1.3) {
+        red++;
+      }
+    }
+    if (red < 6) return;
+  }
+  final index = results.indexWhere((s) => s.box.contains(text.center));
+  if (index >= 0 && results[index].code != 'NO_ENTRY') return;
+  final box = index >= 0
+      ? results.removeAt(index).box
+      : Rect.fromCenter(
+          center: text.center,
+          width: text.width * 1.32,
+          height: text.width * 1.32,
+        ).intersect(Rect.fromLTWH(0, 0, width.toDouble(), height.toDouble()));
+  results.add((
+    box: box,
+    code: 'STOP',
+    attributes: <String, Object?>{
+      'method': 'ocr-red',
+      if (index >= 0) 'originalCode': 'NO_ENTRY',
+    },
+    rawText: 'STOP',
+    confidence: null,
+  ));
+}
+
+const _classes = [
+  'CAR',
+  'DANGER',
+  'GIVE_WAY',
+  'GREEN_SIGNAL',
+  'SHARP_LEFT',
+  'NO_ENTRY',
+  'NO_OVERTAKING',
+  'NO_TRUCK_OVERTAKING',
+  'PEDESTRIAN',
+  'RED_SIGNAL',
+  'RIGHT_CURVE',
+  'SHARP_RIGHT',
+  'ROAD_WORK',
+  '100',
+  '120',
+  '30',
+  '50',
+  '60',
+  '70',
+  '80',
+  'STOP',
+  'TURN_RIGHT',
+  'HUMAN',
+];
+const signLabels = {
+  'DANGER': 'Opasnost',
+  'GIVE_WAY': 'Ustupanje prvenstva',
+  'GREEN_SIGNAL': 'Zeleno svetlo',
+  'SHARP_LEFT': 'Oštra krivina ulevo',
+  'NO_ENTRY': 'Zabranjen ulaz',
+  'NO_OVERTAKING': 'Zabrana preticanja',
+  'NO_TRUCK_OVERTAKING': 'Zabrana preticanja za kamione',
+  'PEDESTRIAN': 'Pešački prelaz',
+  'RED_SIGNAL': 'Crveno svetlo',
+  'RIGHT_CURVE': 'Krivina udesno',
+  'SHARP_RIGHT': 'Oštra krivina udesno',
+  'ROAD_WORK': 'Radovi',
+  'TURN_RIGHT': 'Skretanje udesno',
+  'TRAFFIC_LIGHT': 'Semafor',
+  'UNKNOWN': 'Nepoznat znak',
+  'RS:II-30': 'Ograničenje brzine',
+};
+
+String description(SignCandidate s) {
+  final speed = s.attributes['kmh'];
+  final title = speed == null ? (signLabels[s.code] ?? s.code) : '$speed km/h';
+  return s.confidence == null
+      ? title
+      : '$title · ${(s.confidence! * 100).round()}%';
+}
+
+Ring asRing(SignCandidate c) => (
+  x: c.box.left.round(),
+  y: c.box.top.round(),
+  width: c.box.width.round(),
+  height: c.box.height.round(),
+);
+
+List<SignCandidate> decodeObjects(
+  Detector model,
+  List<Float32List> rows,
+  Size size,
+) {
+  final kept = <SignCandidate>[];
+  rows.sort((a, b) => b[1].compareTo(a[1]));
+  for (final row in rows) {
+    final id = row[0].toInt();
+    if (row[1] < .4 || !row.every((v) => v.isFinite)) continue;
+    if (model == Detector.yolo23 && (id < 1 || id > 21)) continue;
+    final label = model == Detector.yolo23
+        ? _classes[id]
+        : id == 0
+        ? 'UNKNOWN'
+        : 'TRAFFIC_LIGHT';
+    final speed = int.tryParse(label);
+    final box = Rect.fromCenter(
+      center: Offset(row[2], row[3]),
+      width: row[4],
+      height: row[5],
+    ).intersect(Offset.zero & size);
+    if (box.shortestSide < 4 || box.isEmpty) continue;
+    if (kept.any((c) {
+      final overlap = c.box.intersect(box);
+      if (overlap.isEmpty) return false;
+      final area = overlap.width * overlap.height;
+      return area /
+              (c.box.width * c.box.height + box.width * box.height - area) >
+          .45;
+    })) {
+      continue;
+    }
+    kept.add((
+      box: box,
+      code: speed == null ? label : 'RS:II-30',
+      attributes: <String, Object?>{'kmh': ?speed, 'classIndex': id},
+      confidence: row[1],
+      rawText: null,
+    ));
+    if (kept.length == 12) break;
+  }
+  return kept;
+}

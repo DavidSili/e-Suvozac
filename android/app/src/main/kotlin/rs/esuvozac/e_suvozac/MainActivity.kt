@@ -18,14 +18,21 @@ import kotlin.math.abs
 import kotlin.math.sign
 
 class MainActivity : FlutterActivity() {
+    private var detector: SignDetector? = null
+    override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        detector?.close()
+        detector = null
+        super.cleanUpFlutterEngine(flutterEngine)
+    }
     private val samples get() = File(noBackupFilesDir, "signs")
     private var export: MethodChannel.Result? = null
     private val exportRequest = 6491
     private val receiptRequest = 6492
+    private val modelRequest = 6493
 
     @Deprecated("Activity result bridge for FlutterActivity")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        if (requestCode != exportRequest && requestCode != receiptRequest) {
+        if (requestCode != exportRequest && requestCode != receiptRequest && requestCode != modelRequest) {
             super.onActivityResult(requestCode, resultCode, data)
             return
         }
@@ -33,10 +40,35 @@ class MainActivity : FlutterActivity() {
         val uri = data?.data
         if (resultCode != RESULT_OK || uri == null) {
             export = null
-            callback.success(if (requestCode == receiptRequest) null else false)
+            callback.success(if (requestCode == exportRequest) false else null)
             return
         }
         Thread {
+            if (requestCode == modelRequest) {
+                val temp = File(noBackupFilesDir, "import.part")
+                val copied = runCatching {
+                    requireNotNull(contentResolver.openInputStream(uri)).use { input ->
+                        temp.outputStream().use { output ->
+                            val buf = ByteArray(65536)
+                            var total = 0
+                            while (true) {
+                                val n = input.read(buf)
+                                if (n < 0) break
+                                total += n
+                                require(total <= 38089296)
+                                output.write(buf, 0, n)
+                            }
+                        }
+                    }
+                }
+                if (copied.isFailure) temp.delete()
+                runOnUiThread {
+                    export = null
+                    if (copied.isSuccess) callback.success(temp.absolutePath)
+                    else callback.error("model", "Uvoz nije uspeo", null)
+                }
+                return@Thread
+            }
             if (requestCode == receiptRequest) {
                 val text = runCatching {
                     requireNotNull(contentResolver.openInputStream(uri)).bufferedReader().use {
@@ -84,18 +116,24 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        detector = SignDetector(noBackupFilesDir, flutterEngine.dartExecutor.binaryMessenger)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "rs.esuvozac/samples")
             .setMethodCallHandler { call, result ->
                 when (call.method) {
                     "directory" -> result.success(samples.absolutePath)
-                    "export", "receipt" -> {
+                    "export", "receipt", "model" -> {
                         if (export != null) {
                             result.error("busy", "Izvoz je u toku", null)
                             return@setMethodCallHandler
                         }
                         export = result
                         try {
-                            if (call.method == "receipt") {
+                            if (call.method == "model") {
+                                startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                                    addCategory(Intent.CATEGORY_OPENABLE)
+                                    type = "*/*"
+                                }, modelRequest)
+                            } else if (call.method == "receipt") {
                                 startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
                                     addCategory(Intent.CATEGORY_OPENABLE)
                                     type = "application/json"

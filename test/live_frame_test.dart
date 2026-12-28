@@ -60,6 +60,20 @@ void main() {
     ));
     expect(f.rings.single.width, closeTo(80, 3));
   });
+  test('Ruta čuva detekciju između intervala i ponovo meri dve sekunde', () {
+    final route = RouteSampler();
+    const a = (x: 20, y: 10, width: 50, height: 50);
+    expect(route.observe([], 0), CaptureReason.interval);
+    expect(route.observe([a], 300), isNull);
+    expect(route.observe([a], 600), CaptureReason.detection);
+    expect(route.observe([a], 900), isNull);
+    expect(route.observe([], 2000), isNull);
+    expect(route.observe([], 2600), CaptureReason.interval);
+    expect(route.observe([a], 4300), isNull);
+    expect(route.observe([a], 4600), CaptureReason.detection);
+    expect(route.observe([], 4850), isNull);
+    expect(route.observe([], RouteSampler.limit.inMilliseconds), isNull);
+  });
   test('Dve detekcije po prolasku, bez ponavljanja posle kratkog prekida', () {
     final t = LivePasses();
     const a = (x: 20, y: 10, width: 50, height: 50),

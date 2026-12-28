@@ -16,11 +16,71 @@ input,select{width:100%;margin:5px 0 16px}label,small{color:#496272}
 #message{color:#08635e}h2{margin-top:0;font-size:19px}[hidden]{display:none}
 @media(max-width:850px){section{grid-template-columns:1fr}}
 </style>
+<style>
+#lab{margin-bottom:20px}
+#lab summary{cursor:pointer;font-weight:700;font-size:19px;color:#00665f}
+#lab nav{margin:14px 0}
+#lab input,#lab select{width:auto;margin:0;max-width:100%}
+#lab video{width:min(100%,540px);max-height:260px;background:#102939}
+#lab canvas{cursor:default}
+#lab section{grid-template-columns:repeat(auto-fit,minmax(min(100%,380px),1fr))}
+#lab article{padding:12px;background:#edf3f3}
+#lab button{margin:4px 4px 0 0}
+#route{margin-bottom:16px;overflow:auto}
+#route table{width:100%;border-collapse:collapse;text-align:left}
+#route td,#route th{padding:9px;border-bottom:1px solid #d7e6e6}
+#scores summary{cursor:pointer;font-weight:700;color:#00665f;padding:14px 0}
+#scores details{overflow:auto}
+#scores details td{padding:4px 9px;font-variant-numeric:tabular-nums}
+#scores details tr:has([aria-pressed=true]){background:#d1f4eb}
+#scores button[aria-pressed=true]{background:#00766e;color:white}
+#scores .suggestions{background:#edf7f6;border-radius:12px;padding:14px;margin-top:14px}
+#scores .suggestions p{margin:0 0 8px}
+#scores .suggestions button{margin:4px 8px 0 0}
+#scores button:disabled{opacity:.55;cursor:default}
+#scores .validation{margin:14px 0;padding:14px;border:1px solid #bacccc;border-radius:12px;overflow:auto}
+#scores .validation table{margin-bottom:12px;white-space:nowrap}
+#scores details td:nth-child(6){border-left:2px solid #d7e6e6}
+#route nav{margin:12px 0}
+#route select,#complete{width:auto;margin:0}
+#issues{max-height:310px;overflow:auto}
+#issues button{display:block;text-align:left;margin-top:6px}
+#issues button[hidden]{display:none}
+#scores .sign-breakdown table{white-space:nowrap;margin-bottom:10px}
+</style>
 <header><img src="volan.svg" alt="" width="36" height="36"><strong>e-Suvozač · Pregled znakova</strong><button id="open">Otvori fasciklu</button><button id="receipt" disabled>Potvrda prenosa</button></header>
 <main>
+<article id="lab"><details>
+<summary>Laboratorija · YOLO26s i D-FINE</summary>
+<p id="offline">Pokreni tool/lab.cmd i otvori <a href="http://127.0.0.1:8765/">lokalnu laboratoriju</a>.</p>
+<div id="online" hidden>
+<nav><input type="file" id="media" accept="image/*,video/*" aria-label="Slika ili video">
+<b>ili nalepi sliku (Ctrl+V)</b><button id="frame">Uzmi kadar iz pregleda</button></nav>
+<video id="movie" controls muted playsinline hidden></video>
+<nav><label>Prag <input id="threshold" type="range" min="5" max="95" value="40"> <output id="percent">40%</output></label>
+<label>Osvetljenje <select id="light"><option value="1">Original</option><option value=".4">Zatamnjeno (40%)</option><option value="1.6">Posvetljeno (160%)</option></select></label></nav>
+<small>Slike ostaju na računaru. Simulacija menja samo svetlinu. Video se analizira po uzorcima. Android OCR nije uključen.</small>
+<p role="status" id="progress">Izaberi sliku ili video za poređenje.</p>
+<button hidden id="capture">Sačuvaj prikazani kadar u rutu</button>
+<section hidden id="results">
+<article><h2>YOLO26s · Vrsta znaka</h2><canvas></canvas><div></div></article>
+<article><h2>D-FINE · Znak ili semafor</h2><canvas></canvas><div></div></article>
+</section>
+</div></details></article>
+<article id="route" hidden>
+<h2>Testna ruta · <span id="routeName">izaberi fasciklu</span></h2>
+<small>Otvori izvoz sa telefona ili sačuvaj kadrove iz laboratorije u posebnu fasciklu. Označi sve znakove i semafore u svakom testnom kadru.</small>
+<nav><button id="scan">Pronađi vožnje u izvozu</button><select hidden id="rides" aria-label="Testna vožnja"></select></nav>
+<nav><button id="run" class="primary">Testiraj rutu</button>
+<button hidden id="stop">Prekini</button><button hidden id="download">Preuzmi JSON izveštaj</button></nav>
+<p id="state" role="status"></p>
+<div id="scores"></div><div id="issues"></div>
+</article>
 <p id="message" role="status">Raspakuj ZIP i izaberi fasciklu sa kadrovima u Chrome-u ili Edge-u. Slike ostaju na računaru.</p>
 <div id="workspace" hidden>
-<nav><button id="prev">← Prethodni</button><b id="count"></b><button id="next">Sledeći →</button><button class="primary" id="save">Sačuvaj pregled kadra</button></nav>
+<nav><button id="prev">← Prethodni</button><b id="count"></b><button id="next">Sledeći →</button><button class="primary" id="save">Sačuvaj pregled kadra</button>
+<button id="finish">Potpuno pregledan · sačuvaj i nastavi</button></nav>
+<p><label><input type="checkbox" id="complete"> Kadar je potpuno pregledan za test rute (uključujući kadar bez znakova)</label></p>
 <section>
 <article><canvas id="photo"></canvas><p id="info"></p><small>Prevuci mišem preko propuštenog znaka da dodaš okvir. Kad na slici nema znakova, sačuvaj prazan pregled.</small></article>
 <aside><h2>Provera oznaka</h2>
@@ -28,7 +88,7 @@ input,select{width:100%;margin:5px 0 16px}label,small{color:#496272}
 <div id="edit">
 <p id="prediction"></p>
 <label>Oznaka znaka ili kategorija<input id="code" list="codes" placeholder="npr. RS:III-24"></label>
-<datalist id="codes"><option>RS:II-30</option><option>RS:III-24</option><option>RS:III-24.1</option><option>STOP</option><option>SEMAFOR</option><option>DOPUNSKA_TABLA</option><option>UNKNOWN</option></datalist>
+<datalist id="codes"><option>RS:II-30</option><option>RS:III-24</option><option>RS:III-24.1</option><option>STOP</option><option>TRAFFIC_LIGHT</option><option>GREEN_SIGNAL</option><option>RED_SIGNAL</option><option>GIVE_WAY</option><option>NO_ENTRY</option><option>NO_OVERTAKING</option><option>NO_TRUCK_OVERTAKING</option><option>PEDESTRIAN</option><option>SHARP_LEFT</option><option>SHARP_RIGHT</option><option>RIGHT_CURVE</option><option>ROAD_WORK</option><option>DANGER</option><option>TURN_RIGHT</option><option>ONE_WAY</option><option>DOPUNSKA_TABLA</option><option>UNKNOWN</option></datalist>
 <label>Broj, tekst ili drugi sadržaj<input id="value"></label>
 <label>Grupa na istom stubu<input id="group" placeholder="npr. A"></label>
 <label>Status<select id="status"><option value="pending">Za proveru</option><option value="confirmed">Potvrđeno</option><option value="corrected">Ispravljeno</option><option value="rejected">Nije znak</option></select></label>
@@ -42,7 +102,15 @@ input,select{width:100%;margin:5px 0 16px}label,small{color:#496272}
 'use strict'
 const el=id=>document.getElementById(id), canvas=el('photo'), ctx=canvas.getContext('2d')
 const tell=text=>el('message').textContent=text
-let dirs=[], index=0, image, sample, signs=[], selected=0, start, dirty=false, loading=false
+let dirs=[], allDirs=[], index=0, image, sample, signs=[], selected=0, start, dirty=false, loading=false
+function setRoot(root,folders){
+  allDirs=folders
+  el('routeName').textContent=root.name
+  el('rides').hidden=true
+  el('rides').replaceChildren()
+  for(const id of ['scores','issues','state'])el(id).replaceChildren()
+  el('download').hidden=true
+}
 const current=()=>signs[selected]
 function draw(box){
   ctx.drawImage(image,0,0)
@@ -60,7 +128,8 @@ function select(i){
   el('edit').hidden=!current()
   if(current()){
     const s=current(), p=sample.signs.find(a=>a.id===s.id)?.prediction
-    el('prediction').textContent=p?'Procena telefona · '+p.code+' '+(p.attributes.kmh??''):'Ručno dodat znak'
+    const score=Number.isFinite(p?.confidence)?' · '+Math.round(p.confidence*100)+'%':''
+    el('prediction').textContent=p?'Procena telefona · '+p.code+' '+(p.attributes.kmh??'')+score:'Ručno dodat znak'
     for(const k of ['code','group','value','status'])el(k).value=s[k]
     el('remove').hidden=s.id!==null
   }
@@ -76,20 +145,23 @@ async function load(folders,n){
     const dir=folders[n], data=await read(dir,'sample.json')
     let rows=data.signs.map(s=>({id:s.id,box:s.box,code:s.prediction.code,
       value:String(s.prediction.attributes.kmh??''),group:'',status:'pending'}))
-    let reviewed=false
+    let reviewed=false, complete=false
     try{
       const saved=await read(dir,'review.json')
       if(saved.frame!==data.id||!Array.isArray(saved.signs))throw Error()
       rows=saved.signs
+      complete=saved.complete===true
       reviewed=true
     }catch(e){if(e.name!=='NotFoundError')throw e}
     const img=await createImageBitmap(await (await dir.getFileHandle(data.image||'frame.png')).getFile())
     image?.close()
     image=img;dirs=folders;index=n;sample=data;signs=rows;dirty=false
+    el('complete').checked=complete
     canvas.width=image.width;canvas.height=image.height
     el('workspace').hidden=false
-    el('receipt').disabled=false
-    el('count').textContent='Kadar '+(n+1)+' / '+dirs.length
+    el('receipt').disabled=!!data.desktop
+    const reason={interval:'Interval 2 s',detection:'Detekcija'}[data.captureReason]
+    el('count').textContent='Kadar '+(n+1)+' / '+dirs.length+(reason?' · '+reason:'')
     el('prev').disabled=!n;el('next').disabled=n===dirs.length-1
     const gps=data.location
     el('info').textContent=new Date(data.startedUtc).toLocaleString('sr-Latn')+' · '+data.model+' · '+(gps?gps.latitude+', '+gps.longitude:'bez GPS-a')
@@ -104,6 +176,7 @@ el('open').onclick=async()=>{
     for await(const dir of root.values())if(dir.kind==='directory'&&dir.name.startsWith('frame-'))folders.push(dir)
     if(!folders.length)return tell('Izaberi fasciklu u kojoj se nalaze podfascikle frame-…')
     await load(folders.sort((a,b)=>a.name.localeCompare(b.name)),0)
+    if(dirs===folders)setRoot(root,folders)
   }catch(e){if(e.name!=='AbortError')tell('Otvori u Chrome-u ili Edge-u i dozvoli pristup izabranoj fascikli.')}
 }
 el('receipt').onclick=async()=>{
@@ -112,8 +185,8 @@ el('receipt').onclick=async()=>{
   el('receipt').disabled=true
   try{
     const frames={}
-    for(const [i,dir] of dirs.entries()){
-      tell('Provera prenosa · '+(i+1)+' / '+dirs.length)
+    for(const [i,dir] of allDirs.entries()){
+      tell('Provera prenosa · '+(i+1)+' / '+allDirs.length)
       const data=await read(dir,'sample.json')
       if(data.id!==dir.name)throw Error()
       const files={}
@@ -138,6 +211,7 @@ el('prev').onclick=()=>load(dirs,index-1)
 el('next').onclick=()=>load(dirs,index+1)
 el('list').onchange=e=>select(e.target.selectedIndex)
 function changed(){dirty=true;tell('Ima nesačuvanih izmena.')}
+el('complete').onchange=changed
 for(const k of ['code','group','value','status'])el(k).oninput=e=>{
   const s=current()
   s[k]=e.target.value
@@ -170,16 +244,30 @@ el('remove').onclick=()=>{if(current()?.id===null){signs.splice(selected,1);chan
 el('save').onclick=async()=>{
   if(loading)return
   if(signs.some(s=>!s.code.trim()))return tell('Popuni oznaku ili upiši UNKNOWN.')
+  const complete=el('complete').checked
+  if(complete&&signs.some(s=>s.status==='pending'))return tell('Prvo proveri sve predloge u kadru.')
   loading=true;el('workspace').inert=true
   try{
     const file=await dirs[index].getFileHandle('review.json',{create:true})
     const out=await file.createWritable()
-    await out.write(JSON.stringify({version:1,frame:sample.id,signs},null,2))
+    await out.write(JSON.stringify({version:1,frame:sample.id,complete,signs},null,2))
     await out.close()
     dirty=false;tell('Pregled je sačuvan na računaru.')
+    return true
   }catch(e){tell('Čuvanje nije uspelo. Proveri dozvolu za upis.')}
   finally{loading=false;el('workspace').inert=false}
 }
+el('finish').onclick=async()=>{
+  if(loading)return
+  el('complete').checked=true
+  changed()
+  if(await el('save').onclick()){
+    if(index+1<dirs.length)await load(dirs,index+1)
+    else tell('Sačuvan je poslednji kadar.')
+  }
+}
 window.onbeforeunload=e=>{if(dirty){e.preventDefault();e.returnValue=''}}
 </script>
+<script src="route.js"></script>
+<script src="lab.js"></script>
 </html>

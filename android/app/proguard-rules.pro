@@ -1,3 +1,4 @@
+-keep class ai.onnxruntime.** { *; }
 # ComponentDiscovery instantiates these classes from manifest metadata.
 -keep class com.google.mlkit.** implements com.google.firebase.components.ComponentRegistrar {
     public <init>();

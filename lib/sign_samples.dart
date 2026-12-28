@@ -7,12 +7,20 @@ import 'package:image/image.dart' as img;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:crypto/crypto.dart';
 
-const gib=1024*1024*1024;
-const quotaKey='sampleQuotaBytes';
-Uint8List _jpeg(({int width,int height,Uint8List rgba}) input) =>
-    img.encodeJpg(img.Image.fromBytes(width:input.width,height:input.height,
-      bytes:input.rgba.buffer,bytesOffset:input.rgba.offsetInBytes,numChannels:4,
-      order:img.ChannelOrder.rgba),quality:90);
+const gib = 1024 * 1024 * 1024;
+const quotaKey = 'sampleQuotaBytes';
+Uint8List _jpeg(({int width, int height, Uint8List rgba}) input) =>
+    img.encodeJpg(
+      img.Image.fromBytes(
+        width: input.width,
+        height: input.height,
+        bytes: input.rgba.buffer,
+        bytesOffset: input.rgba.offsetInBytes,
+        numChannels: 4,
+        order: img.ChannelOrder.rgba,
+      ),
+      quality: 90,
+    );
 
 typedef SampleLocation = Map<String, Object?>;
 typedef SignCandidate = ({
@@ -24,17 +32,17 @@ typedef SignCandidate = ({
 });
 
 class SignSamples {
-  SignSamples(this.root, {this.limit = 2*gib});
+  SignSamples(this.root, {this.limit = 2 * gib});
   int? _used;
-  int lastBytes=0;
+  int lastBytes = 0;
   final Directory root;
   final int limit;
   static const channel = MethodChannel('rs.esuvozac/samples');
   static Future<SignSamples> open() async {
     final dir = Directory((await channel.invokeMethod<String>('directory'))!);
     await dir.create(recursive: true);
-    final prefs=await SharedPreferences.getInstance();
-    return SignSamples(dir,limit:prefs.getInt(quotaKey)??2*gib);
+    final prefs = await SharedPreferences.getInstance();
+    return SignSamples(dir, limit: prefs.getInt(quotaKey) ?? 2 * gib);
   }
 
   Future<List<Directory>> frames() async {
@@ -53,7 +61,7 @@ class SignSamples {
     return items..sort((a, b) => b.path.compareTo(a.path));
   }
 
-  Future<int> usage()async=>_used=await folderSize(root);
+  Future<int> usage() async => _used = await folderSize(root);
   static Future<int> folderSize(Directory root) async {
     var bytes = 0;
     await for (final file in root.list(recursive: true, followLinks: false)) {
@@ -64,25 +72,31 @@ class SignSamples {
 
   // Only enumerate local folders. A receipt must never supply a deletion path.
   Future<List<Directory>> verified(String receipt) async {
-    final data=jsonDecode(receipt);
-    if(data['format']!='esuvozac-receipt-1')throw const FormatException();
-    final entries=data['frames'] as Map<String,dynamic>;
-    final matches=<Directory>[];
-    for(final dir in await frames()){
-      final id=dir.uri.pathSegments.where((e)=>e.isNotEmpty).last;
-      final expected=entries[id];
-      if(expected is! Map || !expected.containsKey('sample.json') ||
-        !(expected.containsKey('frame.jpg')||expected.containsKey('frame.png')))continue;
-      final files=await dir.list(followLinks:false).toList();
-      if(files.length!=expected.length)continue;
-      var valid=true;
-      for(final f in files){
-        if(f is! File || expected[f.uri.pathSegments.last]!=(await sha256.bind(f.openRead()).first).toString()){
-          valid=false;
+    final data = jsonDecode(receipt);
+    if (data['format'] != 'esuvozac-receipt-1') throw const FormatException();
+    final entries = data['frames'] as Map<String, dynamic>;
+    final matches = <Directory>[];
+    for (final dir in await frames()) {
+      final id = dir.uri.pathSegments.where((e) => e.isNotEmpty).last;
+      final expected = entries[id];
+      if (expected is! Map ||
+          !expected.containsKey('sample.json') ||
+          !(expected.containsKey('frame.jpg') ||
+              expected.containsKey('frame.png'))) {
+        continue;
+      }
+      final files = await dir.list(followLinks: false).toList();
+      if (files.length != expected.length) continue;
+      var valid = true;
+      for (final f in files) {
+        if (f is! File ||
+            expected[f.uri.pathSegments.last] !=
+                (await sha256.bind(f.openRead()).first).toString()) {
+          valid = false;
           break;
         }
       }
-      if(valid)matches.add(dir);
+      if (valid) matches.add(dir);
     }
     return matches;
   }
@@ -96,12 +110,21 @@ class SignSamples {
     required String model,
     required int elapsedMs,
     String? lighting,
+    String? routeId,
+    String? captureReason,
   }) async {
-    if (source != 'camera' && source != 'gallery' && source != 'live') {
+    if (!const {
+          'camera',
+          'gallery',
+          'live',
+          'diagnostic',
+          'route',
+        }.contains(source) ||
+        (source == 'route') != (routeId != null)) {
       throw ArgumentError.value(source);
     }
     final id = 'frame-${started.microsecondsSinceEpoch}';
-    _used??=await folderSize(root);
+    _used ??= await folderSize(root);
     final temp = await root.createTemp('.writing-');
     try {
       Future<void> png(String name, ui.Image image) async {
@@ -112,9 +135,13 @@ class SignSamples {
         );
       }
 
-      final rgba=await frame.toByteData(format:ui.ImageByteFormat.rawRgba);
-      if(rgba==null)throw const FileSystemException('RGBA');
-      final jpg=await compute(_jpeg,(width:frame.width,height:frame.height,rgba:Uint8List.sublistView(rgba)));
+      final rgba = await frame.toByteData(format: ui.ImageByteFormat.rawRgba);
+      if (rgba == null) throw const FileSystemException('RGBA');
+      final jpg = await compute(_jpeg, (
+        width: frame.width,
+        height: frame.height,
+        rgba: Uint8List.sublistView(rgba),
+      ));
       await File('${temp.path}/frame.jpg').writeAsBytes(jpg);
       final annotations = <Map<String, Object?>>[];
       for (final (index, sign) in signs.indexed) {
@@ -162,9 +189,11 @@ class SignSamples {
       await File('${temp.path}/sample.json').writeAsString(
         jsonEncode({
           'version': 2,
-          'lighting':lighting,
+          'lighting': lighting,
           'id': id,
           'source': source,
+          'routeId': ?routeId,
+          'captureReason': ?captureReason,
           'startedUtc': started.toUtc().toIso8601String(),
           'location': source == 'gallery' ? null : location,
           'model': model,
@@ -175,11 +204,13 @@ class SignSamples {
           'signs': annotations,
         }),
       );
-      final size=await folderSize(temp);
-      if (_used!+size > limit) throw const FileSystemException('quota');
-      final saved=await temp.rename('${root.path}${Platform.pathSeparator}$id');
-      _used=_used!+size;
-      lastBytes=size;
+      final size = await folderSize(temp);
+      if (_used! + size > limit) throw const FileSystemException('quota');
+      final saved = await temp.rename(
+        '${root.path}${Platform.pathSeparator}$id',
+      );
+      _used = _used! + size;
+      lastBytes = size;
       return saved;
     } catch (_) {
       if (await temp.exists()) await temp.delete(recursive: true);

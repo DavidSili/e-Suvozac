@@ -1,4 +1,5 @@
 import 'sign_ocr.dart';
+import 'vision.dart';
 import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart';
 import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart';
@@ -53,6 +54,79 @@ class _SignLabState extends State<SignLab> {
   static const key = 'collectSignSamples';
   bool collect = false;
   SharedPreferences? prefs;
+  Detector model = Detector.basic;
+  List<SignCandidate> found = [];
+  double? progress;
+
+  Future<void> selectModel(Detector? choice) async {
+    if (choice == null || busy || choice == model) return;
+    setState(() {
+      busy = true;
+      message = null;
+    });
+    try {
+      var imported = false;
+      if (!await choice.installed()) {
+        if (!mounted) return;
+        final confirmed = await showDialog<bool>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            title: Text('Preuzmi ${choice.title}?'),
+            scrollable: true,
+            content: Text(
+              'Hugging Face · ${choice.repo}\n${(choice.bytes / 1000000).toStringAsFixed(1)} MB. Posle preuzimanja analiza radi lokalno.\n\n${choice == Detector.yolo23 ? "STOP, zabrane, semafori i odabrane brzine. Model kartica navodi CC BY 4.0, a ONNX metapodaci AGPL-3.0." : "Pronalazi znakove i semafore bez određivanja vrste znaka ili boje svetla. Apache-2.0."}',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('Otkaži'),
+              ),
+              TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: const Text('Uvezi ONNX'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(ctx, true),
+                child: const Text('Preuzmi'),
+              ),
+            ],
+          ),
+        );
+        if (confirmed == null || !mounted) return;
+        if (!confirmed) {
+          imported = await choice.importFile();
+          if (!imported) return;
+        }
+      }
+      if (!imported) {
+        await choice.install((p) {
+          if (mounted && p - (progress ?? -1) >= .01) {
+            setState(() => progress = p);
+          }
+        });
+      }
+      if (!mounted) return;
+      await Detector.release();
+      await prefs!.setString(Detector.key, choice.version);
+      model = choice;
+      found = [];
+      speeds.clear();
+      image?.dispose();
+      image = null;
+      message = '${choice.title} je izabran za fotografije i kameru uživo.';
+    } catch (e) {
+      message = e is FormatException
+          ? 'Provera modela nije uspela. Prethodni izbor je zadržan.'
+          : 'Preuzimanje nije uspelo. Proveri internet i slobodan prostor.';
+    } finally {
+      if (mounted) {
+        setState(() {
+          busy = false;
+          progress = null;
+        });
+      }
+    }
+  }
 
   @override
   void initState() {
@@ -61,6 +135,7 @@ class _SignLabState extends State<SignLab> {
       if (mounted) {
         setState(() {
           prefs = value;
+          model = Detector.selected(value);
           collect = value.getBool(key) ?? false;
         });
       }
@@ -69,6 +144,7 @@ class _SignLabState extends State<SignLab> {
 
   @override
   void dispose() {
+    if (model != Detector.basic) Detector.release();
     image?.dispose();
     super.dispose();
   }
@@ -79,6 +155,7 @@ class _SignLabState extends State<SignLab> {
       busy = true;
       message = null;
       speeds.clear();
+      found = [];
     });
     ui.Image? photo;
     final started = DateTime.now();
@@ -106,30 +183,45 @@ class _SignLabState extends State<SignLab> {
       }
       final timer = Stopwatch()..start();
       final data = await photo.toByteData(format: ui.ImageByteFormat.rawRgba);
-      final rings = await compute(findRings, (
-        pixels: data!.buffer.asUint8List(),
-        width: photo.width,
-        height: photo.height,
-      ));
-      if (!mounted) return;
-      if (rings.isNotEmpty) {
-        final reader = TextRecognizer();
-        try {
-          for (final ring in rings) {
-            final candidate = await classifyRing(photo, ring, reader);
-            candidates.add(candidate);
-            final speed = candidate.attributes['kmh'] as int?;
-            if (!mounted) return;
-            if (speed != null) speeds.add(speed);
+      if (model != Detector.basic) {
+        candidates.addAll(
+          await model.detect(
+            Uint8List.sublistView(data!),
+            photo.width,
+            photo.height,
+            live: false,
+          ),
+        );
+        speeds.addAll(
+          candidates.map((c) => c.attributes['kmh']).whereType<int>(),
+        );
+      } else {
+        final rings = await compute(findRings, (
+          pixels: data!.buffer.asUint8List(),
+          width: photo.width,
+          height: photo.height,
+        ));
+        if (!mounted) return;
+        if (rings.isNotEmpty) {
+          final reader = TextRecognizer();
+          try {
+            for (final ring in rings) {
+              final candidate = await classifyRing(photo, ring, reader);
+              candidates.add(candidate);
+              final speed = candidate.attributes['kmh'] as int?;
+              if (!mounted) return;
+              if (speed != null) speeds.add(speed);
+            }
+          } finally {
+            await reader.close();
           }
-        } finally {
-          await reader.close();
         }
       }
       if (!mounted) return;
-      message = speeds.isEmpty
-          ? 'Nema pouzdanog očitavanja. Probaj bliži snimak znaka spreda.'
-          : 'Moguća ograničenja · ${timer.elapsedMilliseconds} ms';
+      found = candidates;
+      message = candidates.isEmpty
+          ? 'Nema pouzdane detekcije. Probaj bliži snimak znaka spreda.'
+          : '${model.title} · ${timer.elapsedMilliseconds} ms';
       if (collect && source != null) {
         timer.stop();
         try {
@@ -140,7 +232,7 @@ class _SignLabState extends State<SignLab> {
             source: source.name,
             location: location,
             started: started,
-            model: 'red-ring-v1+mlkit-latin-16.0.1',
+            model: model.version,
             elapsedMs: timer.elapsedMilliseconds,
           );
           message =
@@ -152,7 +244,7 @@ class _SignLabState extends State<SignLab> {
       }
     } catch (e) {
       speeds.clear();
-      message = 'Obrada nije uspela. Proveri kameru ili izaberi drugu sliku.';
+      message = 'Obrada nije uspela. Proveri sliku ili izaberi drugi detektor.';
     } finally {
       if (mounted) {
         setState(() {
@@ -177,6 +269,22 @@ class _SignLabState extends State<SignLab> {
             'Koristi dok si parkiran. Rezultat je probni i ne menja ograničenje ni upozorenja na mapi.',
           ),
           const SizedBox(height: 16),
+          DropdownButton<Detector>(
+            value: model,
+            isExpanded: true,
+            items: [
+              for (final d in Detector.values)
+                DropdownMenuItem(value: d, child: Text(d.title)),
+            ],
+            onChanged: busy || prefs == null ? null : selectModel,
+          ),
+          Text(switch (model) {
+            Detector.basic => 'Crveni krugovi i brojevi od 10 do 130.',
+            Detector.yolo23 =>
+              'Probno prepoznavanje znakova i svetala. Jednosmerna ulica još nije podržana.',
+            Detector.tiny =>
+              'Pronalazi znakove i semafore bez čitanja sadržaja.',
+          }),
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
             title: const Text('Čuvaj za učenje'),
@@ -228,9 +336,51 @@ class _SignLabState extends State<SignLab> {
             ],
           ),
           const SizedBox(height: 12),
-          if (busy) const LinearProgressIndicator(),
+          if (busy) LinearProgressIndicator(value: progress),
+          if (progress != null)
+            Text('Preuzimanje · ${(progress! * 100).round()}%'),
           if (!busy && image != null)
-            RawImage(image: image, height: 220, fit: BoxFit.contain),
+            SizedBox(
+              height: 220,
+              child: FittedBox(
+                fit: BoxFit.contain,
+                child: SizedBox(
+                  width: image!.width.toDouble(),
+                  height: image!.height.toDouble(),
+                  child: Stack(
+                    children: [
+                      RawImage(image: image),
+                      for (final (i, c) in found.indexed)
+                        Positioned.fromRect(
+                          rect: c.box,
+                          child: Container(
+                            alignment: Alignment.topLeft,
+                            decoration: BoxDecoration(
+                              border: Border.all(
+                                width: image!.width / 220,
+                                color: Colors.amber,
+                              ),
+                            ),
+                            child: FittedBox(
+                              child: Text(
+                                ' ${i + 1} ',
+                                style: TextStyle(
+                                  color: Colors.black,
+                                  backgroundColor: Colors.amber,
+                                  fontSize: image!.width / 20,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          if (!busy)
+            for (final (i, c) in found.indexed)
+              Text('${i + 1}. ${description(c)}'),
           if (!busy && message != null)
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 16),
@@ -245,7 +395,7 @@ class _SignLabState extends State<SignLab> {
             ),
           const Divider(height: 36),
           const Text(
-            'Tražim crveni krug i broj od 10 do 130 u koracima od 10. Fotografija se obrađuje na telefonu.',
+            'Slika ostaje na telefonu. Procenat je ocena modela. Proveri svako očitavanje.',
           ),
         ],
       ),

@@ -10,9 +10,10 @@ typedef LiveFrame = ({
 });
 
 // Android YUV_420_888 can have padded rows and interleaved chroma.
-LiveFrame convertFrame(
-  ({int w, int h, int rotation, List<PlaneData> planes}) input,
-) {
+typedef YuvFrame = ({int w, int h, int rotation, List<PlaneData> planes});
+LiveFrame convertFrame(YuvFrame input) => _convert(input, true);
+LiveFrame convertPixels(YuvFrame input) => _convert(input, false);
+LiveFrame _convert(YuvFrame input, bool rings) {
   final (:w, :h, :rotation, :planes) = input;
   final [y, u, v] = planes;
   final width = rotation % 180 == 0 ? w : h;
@@ -42,11 +43,32 @@ LiveFrame convertFrame(
     pixels: pixels,
     width: width,
     height: height,
-    rings: findRings((pixels: pixels, width: width, height: height)),
+    rings: rings
+        ? findRings((pixels: pixels, width: width, height: height))
+        : <Ring>[],
   );
 }
 
 // Match by geometry even when OCR changes its mind about the number.
+enum CaptureReason { interval, detection }
+
+class RouteSampler {
+  static const limit = Duration(minutes: 15);
+  final _passes = LivePasses();
+  int _last = -2000;
+
+  bool due(int ms) => ms < limit.inMilliseconds && ms - _last >= 2000;
+
+  CaptureReason? observe(List<Ring> rings, int ms) {
+    if (ms >= limit.inMilliseconds) return null;
+    // Track every frame, even when a periodic capture is already due.
+    final detected = _passes.observe(rings, ms);
+    if (!detected && !due(ms)) return null;
+    _last = ms;
+    return detected ? CaptureReason.detection : CaptureReason.interval;
+  }
+}
+
 class LivePasses {
   final _tracks = <_Track>[];
   bool observe(List<Ring> rings, int ms) {

@@ -7,9 +7,12 @@ import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart
 import 'package:material_ui/material_ui.dart';
 import 'live_frame.dart';
 import 'sign_ocr.dart';
+import 'vision.dart';
 import 'sign_samples.dart';
 import 'collection_stats.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+enum _Mode { preview, collect, diagnostic, route }
 
 class LiveSigns extends StatefulWidget {
   const LiveSigns({super.key, required this.location});
@@ -25,10 +28,18 @@ class LiveSignsState extends State<LiveSigns> with WidgetsBindingObserver {
   final clock = Stopwatch();
   int last = -250, frames = 0, saved = 0, elapsed = 0;
   LivePasses passes = LivePasses();
+  Detector model = Detector.basic;
   SignSamples? store;
   SeenSigns? seen;
-  int storedBytes=0, skipped=0;
-  final collectionClock=Stopwatch();
+  int storedBytes = 0, skipped = 0;
+  final collectionClock = Stopwatch();
+  Timer? diagnosticEnd;
+  String? routeId;
+  bool periodic = false;
+  RouteSampler routeSampler = RouteSampler();
+  Duration get timeLimit =>
+      routeId == null ? const Duration(minutes: 1) : RouteSampler.limit;
+  int lastSample = -1000;
   ui.Image? image;
   List<SignCandidate> candidates = [];
   int generation = 0;
@@ -64,6 +75,7 @@ class LiveSignsState extends State<LiveSigns> with WidgetsBindingObserver {
   }
 
   Future<void> stop({bool disposing = false}) async {
+    diagnosticEnd?.cancel();
     generation++;
     final active = camera;
     camera = null;
@@ -95,23 +107,30 @@ class LiveSignsState extends State<LiveSigns> with WidgetsBindingObserver {
       debugPrint('Camera dispose: $e');
     }
     await processing;
-    if(store!=null && collectionClock.elapsedMilliseconds>0){
-      final prefs=await SharedPreferences.getInstance();
-      await CollectionStats.read(prefs).add(prefs,storedBytes,collectionClock.elapsedMilliseconds,skipped);
+    if (model != Detector.basic) await Detector.release();
+    if (store != null && collectionClock.elapsedMilliseconds > 0) {
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        await CollectionStats.read(
+          prefs,
+        ).add(prefs, storedBytes, collectionClock.elapsedMilliseconds, skipped);
+      } catch (e) {
+        debugPrint('Statistika sesije nije sačuvana: $e');
+      }
     }
     collectionClock.reset();
-    store=null;
-    seen=null;
+    store = null;
+    seen = null;
   }
 
   Future<void> start() async {
-    final save = await showDialog<bool>(
+    final mode = await showDialog<_Mode>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Kamera uživo'),
         scrollable: true,
         content: const Text(
-          'Pokreni dok si parkiran. Probna očitavanja ne menjaju ograničenje.\n\nUz čuvanje, zbirka dobija cele kadrove sa ponovljenim detekcijama, isečke i dostupan GPS. Lica i tablice nisu zamagljeni. Zvuk se ne snima.',
+          'Pokreni dok si parkiran. Očitavanja ne menjaju ograničenje.\n\n„Uključi i čuvaj” beleži ponovljene detekcije. Testna ruta dodatno čuva kadar kad prođu dve sekunde bez upisa. Dijagnostika čuva do jednog kadra u sekundi.\n\nČuvaju se cele slike, isečci i dostupan GPS. Lica i tablice nisu zamagljeni. Nema zvuka. „Samo pregled” ne čuva slike.',
         ),
         actions: [
           TextButton(
@@ -119,24 +138,39 @@ class LiveSignsState extends State<LiveSigns> with WidgetsBindingObserver {
             child: const Text('Otkaži'),
           ),
           TextButton(
-            onPressed: () => Navigator.pop(ctx, true),
+            onPressed: () => Navigator.pop(ctx, _Mode.diagnostic),
+            child: const Text('Dijagnostika · 60 s'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, _Mode.route),
+            child: const Text('Testna ruta · do 15 min'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, _Mode.collect),
             child: const Text('Uključi i čuvaj'),
           ),
           FilledButton(
-            onPressed: () => Navigator.pop(ctx, false),
+            onPressed: () => Navigator.pop(ctx, _Mode.preview),
             child: const Text('Samo pregled'),
           ),
         ],
       ),
     );
     if (!mounted ||
-        save == null ||
+        mode == null ||
         !foreground ||
         starting ||
         closing != null) {
       return;
     }
     final session = ++generation;
+    final save = mode != _Mode.preview;
+    routeId = mode == _Mode.route
+        ? DateTime.now().toUtc().toIso8601String()
+        : null;
+    periodic = mode == _Mode.diagnostic || mode == _Mode.route;
+    routeSampler = RouteSampler();
+    lastSample = -1000;
     setState(() => starting = true);
     CameraController? pending;
     try {
@@ -159,13 +193,20 @@ class LiveSignsState extends State<LiveSigns> with WidgetsBindingObserver {
       await controller.initialize();
       if (!mounted || generation != session || !foreground) return;
       collecting = save;
-      storedBytes=0;
-      skipped=0;
-      if(save){
-        store=await SignSamples.open();
-        final prefs=await SharedPreferences.getInstance();
-        if(prefs.getBool(filterKey)??true)seen=await SeenSigns.load(store!);
-        if(!mounted||generation!=session||!foreground)return;
+      final prefs = await SharedPreferences.getInstance();
+      model = Detector.selected(prefs);
+      if (!await model.installed()) {
+        notify('Izaberi dostupan detektor u Podešavanjima.');
+        return;
+      }
+      storedBytes = 0;
+      skipped = 0;
+      if (save) {
+        store = await SignSamples.open();
+        if (!periodic && (prefs.getBool(filterKey) ?? true)) {
+          seen = await SeenSigns.load(store!, model: model.version);
+        }
+        if (!mounted || generation != session || !foreground) return;
       }
       last = -250;
       frames = 0;
@@ -193,7 +234,13 @@ class LiveSignsState extends State<LiveSigns> with WidgetsBindingObserver {
       });
       if (!mounted || generation != session || !foreground) return;
       camera = controller;
-      if(save)collectionClock.start();
+      if (periodic) {
+        diagnosticEnd = Timer(timeLimit, () {
+          if (mounted && generation == session) unawaited(stop());
+        });
+      } else if (save) {
+        collectionClock.start();
+      }
       pending = null;
       controller.addListener(() {
         if (camera == controller && controller.value.hasError) {
@@ -232,19 +279,39 @@ class LiveSignsState extends State<LiveSigns> with WidgetsBindingObserver {
         DeviceOrientation.portraitDown => 180,
         DeviceOrientation.landscapeRight => 270,
       };
-      final frame = await compute(convertFrame, (
-        w: input.width,
-        h: input.height,
-        rotation:
-            (controller.description.sensorOrientation - orientation) % 360,
-        planes: [
-          for (final p in input.planes)
-            (bytes: p.bytes, row: p.bytesPerRow, step: p.bytesPerPixel ?? 1),
-        ],
-      ));
+      final frame = await compute(
+        model == Detector.basic ? convertFrame : convertPixels,
+        (
+          w: input.width,
+          h: input.height,
+          rotation:
+              (controller.description.sensorOrientation - orientation) % 360,
+          planes: [
+            for (final p in input.planes)
+              (bytes: p.bytes, row: p.bytesPerRow, step: p.bytesPerPixel ?? 1),
+          ],
+        ),
+      );
       if (!mounted || generation != session) return;
       final results = <SignCandidate>[];
-      if (preview || frame.rings.isNotEmpty) {
+      if (model != Detector.basic) {
+        results.addAll(
+          await model.detect(
+            frame.pixels,
+            frame.width,
+            frame.height,
+            live: true,
+          ),
+        );
+        if (!mounted || generation != session) return;
+      }
+      final sample =
+          periodic &&
+          collecting &&
+          (routeId != null
+              ? routeSampler.due(now)
+              : now < timeLimit.inMilliseconds && now - lastSample >= 1000);
+      if (preview || frame.rings.isNotEmpty || results.isNotEmpty || sample) {
         final completer = Completer<ui.Image>();
         ui.decodeImageFromPixels(
           frame.pixels,
@@ -268,27 +335,44 @@ class LiveSignsState extends State<LiveSigns> with WidgetsBindingObserver {
       }
       if (!mounted || generation != session) return;
       elapsed = timer.elapsedMilliseconds;
-      if (collecting && passes.observe(frame.rings, now)) {
+      final reason = collecting && routeId != null
+          ? routeSampler.observe(results.map(asRing).toList(), now)
+          : null;
+      if (collecting &&
+          (routeId != null
+              ? reason != null
+              : periodic
+              ? sample
+              : passes.observe(results.map(asRing).toList(), now))) {
+        lastSample = now;
         try {
-          final light=lighting(frame.pixels);
-          final speeds=results.map((s)=>s.attributes['kmh'] as int?).toList();
-          if(seen?.match(location,speeds,light)==true){
+          final light = lighting(frame.pixels);
+          final speeds = results
+              .map((s) => s.attributes['kmh'] as int?)
+              .toList();
+          if (seen?.match(location, speeds, light) == true) {
             skipped++;
-          }else{
-          if (!mounted || generation != session) return;
-          await store!.save(
-            photo!,
-            results,
-            source: 'live',
-            started: started,
-            location: location,
-            model: liveModel,
-            lighting:light,
-            elapsedMs: elapsed,
-          );
-          saved++;
-          storedBytes+=store!.lastBytes;
-          seen?.match(location,speeds,light,record:true);
+          } else {
+            if (!mounted || generation != session) return;
+            await store!.save(
+              photo!,
+              results,
+              source: routeId != null
+                  ? 'route'
+                  : periodic
+                  ? 'diagnostic'
+                  : 'live',
+              routeId: routeId,
+              captureReason: reason?.name,
+              started: started,
+              location: location,
+              model: model.version,
+              lighting: light,
+              elapsedMs: elapsed,
+            );
+            saved++;
+            storedBytes += store!.lastBytes;
+            seen?.match(location, speeds, light, record: true);
           }
         } catch (e) {
           collecting = false;
@@ -360,7 +444,13 @@ class LiveSignsState extends State<LiveSigns> with WidgetsBindingObserver {
                     ),
                     if (on) ...[
                       Text(
-                        collecting ? 'Čuvam · $saved' : 'Uživo',
+                        collecting
+                            ? '${routeId != null
+                                  ? "Ruta"
+                                  : periodic
+                                  ? "Test"
+                                  : "Čuvam"} · $saved'
+                            : 'Uživo',
                         style: const TextStyle(color: Colors.white),
                       ),
                       IconButton(
@@ -408,9 +498,15 @@ class LiveSignsState extends State<LiveSigns> with WidgetsBindingObserver {
                 if (on)
                   Padding(
                     padding: const EdgeInsets.fromLTRB(8, 3, 8, 9),
-                    child: Text(
-                      '${fps.toStringAsFixed(1)} FPS · $elapsed ms\nDetekcije: ${candidates.length}${candidates.isEmpty ? "" : " · ${candidates.map((s) => s.attributes["kmh"] ?? "?").join(", ")}"}',
-                      style: const TextStyle(fontSize: 11, color: Colors.white),
+                    child: SizedBox(
+                      width: 138,
+                      child: Text(
+                        '${model.title} · ${fps.toStringAsFixed(1)} FPS\n$elapsed ms · detekcije: ${candidates.length}${candidates.isEmpty ? "" : "\n${candidates.take(2).map(description).join("\n")}"}',
+                        style: const TextStyle(
+                          fontSize: 11,
+                          color: Colors.white,
+                        ),
+                      ),
                     ),
                   ),
               ],

@@ -100,6 +100,16 @@ Isti izvor, datum i ODbL licenca važe za izvedene indekse raskrsnica i znakova 
 
 ## Probno čitanje znakova na Androidu
 
+### Izbor detektora
+
+Otvori Podešavanja → Proba čitanja znakova, pa izaberi detektor na vrhu ekrana. Izbor važi za galeriju, fotografisanje i sledeću sesiju kamere uživo. Model se preuzima sa Hugging Face-a na telefon samo na zahtev. Alternativno, preuzmi navedeni ONNX fajl na računar, prenesi ga na telefon i izaberi „Uvezi ONNX”. Aplikacija proverava dužinu i SHA-256 pre korišćenja. Podržava samo navedene verzije. Analiza radi lokalno. Ponderi modela nisu deo APK-a ili repozitorijuma.
+
+- **Krugovi + OCR** je početni izbor. Radi bez dodatnog preuzimanja.
+- **[YOLO26s · kenantabak](https://huggingface.co/kenantabak/yolo26s-highway-traffic-signs-23class-tr)** · [best.onnx](https://huggingface.co/kenantabak/yolo26s-highway-traffic-signs-23class-tr/resolve/main/best.onnx?download=true), 38,1 MB. Aplikacija koristi 21 od 23 klase, bez vozila i ljudi. Obuhvata STOP, ustupanje prvenstva, zabranu ulaska i preticanja, radove, krivine, crveno i zeleno svetlo i brzine 30, 50, 60, 70, 80, 100 i 120. Jednosmerna ulica i žuto svetlo nisu podržani. Slike se obrađuju na 768 × 768, video na 512 × 512. Za fotografije i video detekcije zabrane ulaska dodatno se proverava tekst STOP na crvenoj podlozi. Model kartica navodi CC BY 4.0, a metapodaci ONNX fajla AGPL-3.0. Proveriti uslove pre redistribucije.
+- **[D-FINE nano · tinylens](https://huggingface.co/tinylens/traffic-sign-light-detector-small)** · [model_quantized.onnx](https://huggingface.co/tinylens/traffic-sign-light-detector-small/resolve/main/onnx/model_quantized.onnx?download=true), 7,1 MB, Apache-2.0. Odvojena opcija za prikupljanje nepoznatih znakova i semafora. Ne čita broj ni boju svetla.
+
+Na fotografiji brojevi okvira odgovaraju redosledu rezultata. Procenat predstavlja ocenu detektora. Ni visoka ocena ne garantuje ispravnu klasifikaciju. U probama je YOLO ponekad mešao STOP sa zabranom ulaska. Aplikacija ne utvrđuje da li se signal odnosi na tvoju traku. Nijedan od ovih rezultata ne utiče na procenu brzine, upozorenja ili odluke na raskrsnici.
+
 ### Kamera uživo na mapi
 
 Dok si parkiran dodirni kameru u gornjem levom uglu mape. „Samo pregled” obrađuje kadrove bez upisa u zbirku. „Uključi i čuvaj” uključuje čuvanje samo za tu sesiju, nezavisno od prekidača za pojedinačne fotografije. Dozvoli pristup kameri. Mikrofon se ne koristi.
@@ -107,6 +117,44 @@ Dok si parkiran dodirni kameru u gornjem levom uglu mape. „Samo pregled” obr
 Oko skriva ili prikazuje poslednji obrađeni kadar. Žuti okviri označavaju kandidate, a upitnik nepročitan broj. FPS označava učestalost analize, najviše četiri kadra u sekundi. Prikazano vreme obuhvata konverziju, detekciju i čitanje broja. Rezultati ne menjaju upozorenja ni ograničenje na mapi. Crveno dugme zaustavlja kameru. Otvaranje podešavanja i odlazak u pozadinu takođe prekidaju sesiju.
 
 U režimu čuvanja ponovljeni kandidat sličnog položaja pokreće upis celog kadra i svih njegovih isečaka uz svežu GPS poziciju ako je dostupna. Posle prekida dužeg od 1,6 sekundi isti znak može ponovo pokrenuti upis. Ovo je približna procena prolaska. Brzo pomeranje, različiti znakovi na istom mestu i zaklanjanje mogu izazvati duplikate ili propuštene znakove. Video se ne snima. Za pregled i izvoz otvori Podešavanja → Proba čitanja znakova → Zbirka i izvoz.
+
+„Dijagnostika · 60 s” pokreće zasebnu probu. Čuva najviše jedan kadar u sekundi, uključujući one bez detekcija, uz dostupan GPS. Kamera se posle jednog minuta isključuje. Možeš je ranije zaustaviti crvenim dugmetom. U zbirci ovi kadrovi nose oznaku „Test”. Režim pomaže pri pregledu promašaja, posebno u sumrak i noću. Analiza i dalje traži crvenu boju i prsten od najmanje 40 piksela. Pri slabom osvetljenju koristi blaži prag svetline, što može povećati broj pogrešnih detekcija.
+
+### Testna ruta
+
+Dok si parkiran izaberi kameru → „Testna ruta · do 15 min”. Prvi obrađeni kadar čuva se odmah. Ponovljena detekcija novog kandidata pokreće čuvanje čim je potvrđena. Ako dve sekunde nema upisa, čuva se prvi sledeći obrađeni kadar, čak i kada je prazan. Svaki upis ponovo pokreće interval. Ako se oba uslova poklope, kadar se čuva jednom. GPS filter duplikata se preskače da bi ostali podaci iz različitih vožnji. Postojeća kvota zbirke i dalje važi.
+
+Bez detekcija očekuj do oko 150 kadrova za pet minuta i 300 za deset. Sporija obrada može smanjiti broj kadrova. Uz detekcije ih može biti više. Sesiju završi crvenim dugmetom kad se parkiraš. Svaka nova sesija dobija svoj `routeId`. Polje `captureReason` razlikuje `interval` i `detection`.
+
+U lokalnoj laboratoriji otvori raspakovani izvoz i klikni „Pronađi vožnje u izvozu”. Izaberi vožnju po datumu i vremenu. Potvrda prenosa uvek proverava ceo izvoz. Za sopstvene fotografije i video možeš da sačuvaš prikazani originalni kadar u posebnu fasciklu na računaru.
+
+1. Proveri sve predloge i dodaj propuštene znakove i semafore. Izaberi „Potpuno pregledan · sačuvaj i nastavi”. Isto uradi ako na kadru zaista nema znakova. Za starije sačuvane preglede potvrdi da su potpuni pre uključivanja u test.
+2. Podesi prag u laboratoriji i izaberi „Testiraj rutu”. Oba modela obrađuju iste originalne kadrove. Nepotpuni pregledi se preskaču. Rezultati se odnose na obrađene kadrove, pa se isti znak može brojati više puta. Detekcije mogu biti zastupljenije od promašaja jer same pokreću čuvanje.
+3. Otvori „Poredi pragove od 5% do 95%”. Svaki red prikazuje koliko je objekata svaki model pronašao, propustio, dodao ili pogrešno označio. Klikni na prag ili pomeri klizač za detaljan pregled bez ponovne analize slika. Rezultati koriste oznake sa početka testa. Posle ispravljanja oznaka ponovi test.
+4. Otvori grešku klikom na stavku ispod tabele. Preuzmi JSON izveštaj za kasnije poređenje. Sadrži identifikatore modela, izabrani prag, poređenje 19 pragova, okvire, rezultate, vremena i razloge preskakanja kadrova. Promena praga u laboratoriji ne menja postavke telefona.
+
+### Poređenje po osvetljenju
+
+Posle testa rute izaberi „Tamno”, „Umereno” ili „Svetlo”. Tabela, greške i svih 19 pragova se ažuriraju bez ponovnog pokretanja modela. Grupe se zasnivaju na prosečnoj svetlini kadra. Na primer, dnevni snimak iz tunela može pripasti tamnoj grupi. Panel koristi oznaku sa telefona kada postoji, a inače je procenjuje na računaru iz kadra pripremljenog za analizu. JSON zadržava celu rutu, rezultate po grupama (`byLighting`), izabrani filter i izvor procene za svaki kadar.
+
+Za svaki model panel predlaže prag sa najvećim F1 za pronalaženje objekata u prikazanom uzorku. Pri jednakom F1 prednost imaju veći broj pogodaka, zatim prag bliži 40%. Bez pogodaka nema predloga. Klik menja zajednički prag samo u laboratoriji. Pogrešno očitan broj može imati tačan okvir, zato pogledaj i kolonu „Tačna oznaka”.
+
+„Samo periodični kadrovi” uključuje samo zapise sa `captureReason=interval`. Detekcije pomeraju sledeći periodični upis, pa i ova grupa može imati manje znakova. Uporedi je sa celom rutom i proveri predlog na drugoj vožnji. JSON sadrži predloge za obe grupe i pojedinačne nivoe osvetljenja.
+
+### Rezultati po vrsti znaka
+
+Ispod rezultata testa otvori „Rezultati po vrsti znaka”. Ako je na znaku 30 km/h, a YOLO pročita 50 km/h, red za 30 km/h prikazuje pronađen okvir i pogrešnu oznaku. Kolona „Pročitano kao” navodi broj takvih zamena. Višak predstavlja detekcije bez odgovarajućeg označenog objekta. D-FINE se ocenjuje samo za razliku između znaka i semafora.
+
+Klik na oznaku sa greškama izdvaja kadrove za taj model i oznaku. „Prikaži sve greške” vraća celu listu. JSON polje `bySign` sadrži rezultate oba modela za izabrani prag, osvetljenje i grupu kadrova.
+
+### Provera pragova na drugoj vožnji
+
+1. Testiraj prvu vožnju i preuzmi JSON. Ako je uključen filter „Samo periodični kadrovi”, za predloge će se koristiti samo ta grupa.
+2. Testiraj drugu vožnju sa istim modelima. Ispod tabele pragova izaberi „Proveri pragove iz druge vožnje” i učitaj prvi JSON.
+3. Za svaki model i osvetljenje uporedi broj promašaja, višak i pogrešne oznake na drugoj vožnji. Levo je stalni prag od 40%, desno predlog iz prve vožnje. Klizač laboratorije ne menja ovu tabelu. Ako za neko osvetljenje nema predloga, odgovarajući red ostaje bez poređenja.
+4. Ponovo preuzmi JSON druge vožnje da sačuvaš poređenje u polju `validation`.
+
+Panel proverava identifikatore kadrova i dostupne identifikatore vožnji. Kopije slika pod novim identifikatorima mogu proći tu proveru. Za pouzdaniju ocenu snimi dve odvojene vožnje.
 
 ### Pojedinačne fotografije
 
@@ -117,12 +165,18 @@ Aplikacija lokalno traži do pet najvećih crvenih prstenova na svetloj podlozi 
 ### Razvojna zbirka i pregled na računaru
 
 1. U „Probi čitanja znakova” uključi „Čuvaj za učenje”. Izbor ostaje sačuvan. Ugrađeni primer se preskače. Čuvaju se i kadrovi bez rezultata za naknadno označavanje propuštenih znakova.
-2. „Zbirka i izvoz” prikazuje kadrove, isečke i procene. Možeš obrisati pojedinačan kadar sa svim njegovim podacima. Limit je 2 GB. Kada nema mesta, nova slika se ne dodaje. Zbirka je u privatnoj Android fascikli bez automatske rezervne kopije i briše se deinstalacijom.
+2. „Zbirka i izvoz” prikazuje kadrove, isečke i procene. Ikonica gore desno otvara limit i GPS filter. Početni limit je 2 GB. Izaberi 1, 2, 5, 10 ili 20 GB ili upiši svoju vrednost. Kada nema mesta, nova slika se ne dodaje. Smanjivanje limita ne briše snimke. Zbirka je u privatnoj Android fascikli bez automatske rezervne kopije i briše se deinstalacijom.
 3. Dugmetom ZIP izvezi zbirku, prenesi je na računar i raspakuj u zasebnu privatnu fasciklu izvan javnog web direktorijuma. Arhiva nije šifrovana i može sadržati koordinate, lica i tablice. Brisanje na telefonu ne uklanja već izvezene kopije.
 4. Otvori [tool/review.html](tool/review.html) lokalno u Chrome-u ili Edge-u. Izaberi raspakovanu fasciklu koja sadrži direktorijume `frame-…` i dozvoli upis. Izaberi kandidata iz liste, potvrdi, ispravi ili odbaci procenu. Za propušten znak prevuci okvir preko slike i unesi oznaku. Za znak i dopunsku tablu možeš uneti istu grupu.
 5. Klikni „Sačuvaj pregled kadra” pre prelaska na sledeću sliku. Sačuvaj i proverene kadrove bez znakova. Panel piše zaseban `review.json` u fasciklu kadra. Sačuvaj tu fasciklu sa ispravkama, jer ih izvorni ZIP nema.
 
-Svaki zapis verzije 1 ima `frame.png` (obrađeni kadar do 1600 px), `sample.json` i po jedan PNG za svakog kandidata telefona. Okvir je [x, y, širina, visina] u pikselima od gornjeg levog ugla. Predviđanje sadrži oznaku, atribute, sirovo očitavanje i pouzdanost ako je dostupna. Nepoznati kandidati imaju oznaku `UNKNOWN`. Ručno dodati okviri u pregledu imaju `id: null`. Izvorna procena ostaje neizmenjena.
+6. Za opciono čišćenje izaberi „Potvrda prenosa” u panelu. Prenesi preuzeti `potvrda-prenosa.json` na telefon i otvori Zbirka i izvoz → Statistika i prenos → Učitaj potvrdu prenosa. Telefon poredi SHA-256 vrednosti svih fajlova kadra. Tek posle potvrde korisnika brišu se kadrovi koji se u celosti podudaraju. Pre brisanja proveri da je kopija i dalje na računaru. ZIP izvoz sam ne briše podatke.
+
+Novi zapisi (verzija 2) koriste `frame.jpg` kvaliteta 90, `sample.json` i po jedan PNG za svakog kandidata telefona isečen pre JPEG kompresije. Podržani su i stari zapisi sa `frame.png`. Okvir je [x, y, širina, visina] u pikselima od gornjeg levog ugla. Predviđanje sadrži oznaku, atribute, sirovo očitavanje i pouzdanost ako je dostupna. Nepoznati kandidati imaju oznaku `UNKNOWN`. Ručno dodati okviri u pregledu imaju `id: null`. Izvorna procena ostaje neizmenjena.
+
+GPS filter radi samo u režimu „Uključi i čuvaj”. Preskače ponovljeno očitavanje jednog broja ako u zbirci postoji zapis iste verzije detektora sa istom kategorijom osvetljenja, na udaljenosti do 20 m i uz razliku smera do 20°. Traži prijavljenu grešku do 10 m. Položaj vozila i prosečna svetlina kadra su približni pokazatelji. Ako se brišu preneti kadrovi, sledeća sesija ih više ne koristi za poređenje.
+
+„Statistika i prenos” prikazuje prosečnu veličinu kompleta u zbirci. Brzina popunjavanja računa se iz sačuvanih bajtova i trajanja završenih sesija „Uključi i čuvaj”. Preostali sati procenjuju se prema limitu zbirke. Stvarno slobodan prostor na uređaju može biti manji.
 
 Za kameru se beleži poslednja GPS pozicija vozila pre otvaranja kamere ako je mlađa od 10 sekundi. To nije tačan položaj znaka. Za galeriju se ne beleži lokacija. Vreme označava početak postupka izbora ili snimanja. Panel podržava proizvoljne kategorije, ali automatski čitač još traži samo crvene krugove sa brojem. Ispravke se ne koriste automatski za treniranje.
 
@@ -133,3 +187,11 @@ Kada telefon nema pouzdan smer, aplikacija procenjuje smer iz dva uzastopna pome
 Kada je smer poznat i prijavljena greška do 10 m, aplikacija do pet sekundi pamti poslednju jednoznačnu deonicu. Ako GPS zatim odgovara i paralelnoj ulici, prednost može dobiti ista deonica ili njen direktan nastavak u smeru vožnje, uključujući skretanje. Taj izbor ne sme da poveća procenu brzine u odnosu na druge kandidate niti da potisne nepoznato ograničenje. Veza se procenjuje po zaokruženim koordinatama krajeva segmenata. Kratki međusegmenti, nadvožnjaci i složene raskrsnice mogu zbuniti procenu.
 
 Na snimcima sa lokalnih puteva porediti modele za evropske znakove, uključujući YOLO. Meriti pogrešna očitavanja broja, propuštene znakove, kašnjenje i zagrevanje telefona. Pre povezivanja sa prikazom proveriti smer, dopunske table i ponovljene detekcije.
+
+## Lokalna laboratorija za poređenje modela
+
+Na Windows-u sa Node.js i npm pokreni [tool/lab.cmd](tool/lab.cmd). Pri prvom pokretanju skripta preuzima ONNX Runtime i dva modela u `.tools`. Server proverava SHA-256 oba modela. Otvori [lokalni panel](http://127.0.0.1:8765/) u Chrome-u ili Edge-u. Server se zaustavlja sa Ctrl+C.
+
+Izaberi svoju sliku ili video, nalepi sliku preko Ctrl+V ili izaberi „Uzmi kadar iz pregleda” za otvoreni kadar sa telefona. Server obrađuje samo umanjene kadrove u memoriji na ovom računaru. Pauziraj video za pregled pojedinačnog kadra. Klizač filtrira postojeće detekcije, a promena svetline pokreće novu analizu. Zatamnjenje ne simulira šum, odsjaj i zamućenje noćne vožnje.
+
+YOLO26s prepoznaje ograničen skup vrsta znakova. D-FINE razlikuje znak od semafora. Procenti su ocene pojedinačnog modela. Vremena obuhvataju pripremu tenzora, izvršavanje i čitanje rezultata na računaru. Android dodatno koristi OCR za STOP. Za kadar iz pregleda dugme „+ Za proveru” dodaje predlog ili bira postojeći okvir ako se preklapaju. Pregledaj predloge i sačuvaj izmene u panelu. Ovaj postupak ne pokreće trening.

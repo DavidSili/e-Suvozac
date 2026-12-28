@@ -12,10 +12,24 @@ int? readSpeed(String text) {
 // Bound connected red pixels, then check ring coverage and the pale interior.
 List<Ring> findRings(({Uint8List pixels, int width, int height}) frame) {
   final (:pixels, :width, :height) = frame;
+  var sum = 0, samples = 0;
+  for (var i = 0; i + 2 < pixels.length; i += 4 * 251) {
+    sum += pixels[i] + 2 * pixels[i + 1] + pixels[i + 2];
+    samples++;
+  }
+  final dim = sum < 4 * 85 * samples;
   final red = Uint8List(width * height);
   for (var i = 0; i < red.length; i++) {
     final r = pixels[4 * i], g = pixels[4 * i + 1], b = pixels[4 * i + 2];
-    if (r > 85 && r > 1.45 * g && r > 1.35 * b) red[i] = 1;
+    if ((r > 85 && r > 1.45 * g && r > 1.35 * b) ||
+        (dim &&
+            r >= 45 &&
+            r - g >= 22 &&
+            r - b >= 20 &&
+            r > 1.65 * g &&
+            r > 1.55 * b)) {
+      red[i] = 1;
+    }
   }
   final rings = <Ring>[];
   final queue = Int32List(red.length);
@@ -58,9 +72,10 @@ List<Ring> findRings(({Uint8List pixels, int width, int height}) frame) {
           (left + (w - 1) * (.5 + radius * math.cos(angle))).round();
       if (red[at(.45)] != 0 || red[at(.41)] != 0) rim++;
       final inner = 4 * at(.29);
-      if (pixels[inner] > 120 &&
-          pixels[inner + 1] > 120 &&
-          pixels[inner + 2] > 120) {
+      final threshold = dim ? 65 : 120;
+      if (pixels[inner] > threshold &&
+          pixels[inner + 1] > threshold &&
+          pixels[inner + 2] > threshold) {
         pale++;
       }
       if (i % 8 == 4 && red[at(.61)] != 0) corners++;
