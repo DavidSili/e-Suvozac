@@ -75,7 +75,7 @@ def run():
     data = Path(config["dataset"])
     manifest = json.loads((data / "manifest.json").read_text(encoding="utf8"))
     names = [c["id"] for c in manifest["catalog"]]
-    if len(names) != 56 or not all(manifest["objects"][s] for s in ("train", "val")):
+    if len(names) != 76 or not all(manifest["objects"][s] for s in ("train", "val")):
         raise ValueError("Potreban je označen skup za trening i validaciju.")
     update(stage="Trening", device=torch.cuda.get_device_name(0) if device == 0 else "CPU")
     check()
@@ -97,6 +97,8 @@ def run():
             continue
         check()
         candidate = YOLO(str(weights))
+        if key == "previous" and list(candidate.names.values()) in (names[:56], names[:57], names[:59], names[:60], names[:64]):
+            continue  # Older models lack some classes needed for evaluation.
         if list(candidate.names.values()) != names:
             raise ValueError("Različit redosled klasa.")
         candidate.add_callback("on_val_batch_end", check)

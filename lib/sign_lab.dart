@@ -304,7 +304,7 @@ class _SignLabState extends State<SignLab> {
         padding: const EdgeInsets.all(20),
         children: [
           const Text(
-            'Koristi dok si parkiran. Rezultat je probni i ne menja ograničenje ni upozorenja na mapi.',
+            'Izabrani model koristi i kamera na mapi. Isprobaj ga na jednoj slici dok si parkiran. Rezultat ne menja ograničenje ni upozorenja na mapi.',
           ),
           const SizedBox(height: 16),
           DropdownButton<String>(
@@ -338,7 +338,7 @@ class _SignLabState extends State<SignLab> {
           ),
           Text(switch (model) {
             Detector.custom =>
-              'Lokalni model · 56 klasa. Izaberi drugu verziju iz liste za povratak.',
+              'Lokalni model. Izaberi drugu verziju iz liste za povratak.',
             Detector.basic => 'Crveni krugovi i brojevi od 10 do 130.',
             Detector.yolo23 =>
               'Probno prepoznavanje znakova i svetala. Jednosmerna ulica još nije podržana.',
@@ -355,9 +355,9 @@ class _SignLabState extends State<SignLab> {
           ),
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
-            title: const Text('Čuvaj za učenje'),
+            title: const Text('Čuvaj pojedinačne slike za učenje'),
             subtitle: const Text(
-              'Čuva cele fotografije, čak i bez detekcija, i isečke. Za kameru čuva i dostupnu GPS lokaciju pre snimanja. Primer se ne čuva.',
+              'Važi samo za fotografisanje i galeriju ovde. Čuva slike i bez detekcija, isečke i dostupan GPS pri fotografisanju. Kamera na mapi ima svoj režim čuvanja.',
             ),
             value: collect,
             onChanged: busy || prefs == null

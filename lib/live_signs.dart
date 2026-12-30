@@ -12,7 +12,8 @@ import 'sign_samples.dart';
 import 'collection_stats.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-enum _Mode { preview, collect, diagnostic, route }
+import 'camera_menu.dart';
+import 'sign_lab.dart';
 
 class LiveSigns extends StatefulWidget {
   const LiveSigns({super.key, required this.location});
@@ -42,6 +43,8 @@ class LiveSignsState extends State<LiveSigns> with WidgetsBindingObserver {
   int lastSample = -1000;
   ui.Image? image;
   List<SignCandidate> candidates = [];
+  TripReport? report;
+  bool saveFailed = false;
   int generation = 0;
   bool foreground = true;
 
@@ -74,7 +77,7 @@ class LiveSignsState extends State<LiveSigns> with WidgetsBindingObserver {
     }
   }
 
-  Future<void> stop({bool disposing = false}) async {
+  Future<void> stop({bool disposing = false, bool manual = false}) async {
     diagnosticEnd?.cancel();
     generation++;
     final active = camera;
@@ -89,10 +92,48 @@ class LiveSignsState extends State<LiveSigns> with WidgetsBindingObserver {
       await closing;
       return;
     }
+    final finished = report;
+    report = null;
     closing = release(active);
     await closing;
     closing = null;
     if (!disposing && mounted) setState(() {});
+    if (finished == null || finished.mode == CameraMode.preview) return;
+    final summary = finished.summary(
+      clock.elapsed,
+      saved,
+      storedBytes,
+      skipped,
+      saveFailed,
+    );
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(TripReport.key, summary);
+    } catch (e) {
+      debugPrint('Izveštaj: $e');
+    }
+    if (disposing ||
+        !mounted ||
+        !foreground ||
+        camera != null ||
+        ModalRoute.of(context)?.isCurrent != true) {
+      return;
+    }
+    if (manual) {
+      await showTripReport(context, summary);
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: const Text('Kamera zaustavljena'),
+          action: SnackBarAction(
+            label: 'Izveštaj',
+            onPressed: () {
+              if (mounted) showTripReport(context, summary);
+            },
+          ),
+        ),
+      );
+    }
   }
 
   Future<void> release(CameraController active) async {
@@ -124,38 +165,31 @@ class LiveSignsState extends State<LiveSigns> with WidgetsBindingObserver {
   }
 
   Future<void> start() async {
-    final mode = await showDialog<_Mode>(
+    final settings = await SharedPreferences.getInstance();
+    if (!mounted || !foreground) return;
+    final title = cameraModelName(settings);
+    final usage = cameraUsage();
+    final choice = await showDialog<Object>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Kamera uživo'),
-        scrollable: true,
-        content: const Text(
-          'Pokreni dok si parkiran. Očitavanja ne menjaju ograničenje.\n\n„Uključi i čuvaj” beleži ponovljene detekcije. Testna ruta dodatno čuva kadar kad prođu dve sekunde bez upisa. Dijagnostika čuva do jednog kadra u sekundi.\n\nČuvaju se cele slike, isečci i dostupan GPS. Lica i tablice nisu zamagljeni. Nema zvuka. „Samo pregled” ne čuva slike.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Otkaži'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, _Mode.diagnostic),
-            child: const Text('Dijagnostika · 60 s'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, _Mode.route),
-            child: const Text('Testna ruta · do 15 min'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, _Mode.collect),
-            child: const Text('Uključi i čuvaj'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, _Mode.preview),
-            child: const Text('Samo pregled'),
-          ),
-        ],
+      builder: (ctx) => CameraMenu(
+        model: title,
+        usage: usage,
+        previous: settings.getString(TripReport.key),
+        change: () => Navigator.pop(ctx, true),
       ),
     );
+    if (!mounted) return;
+    if (choice == true) {
+      await Navigator.push(
+        context,
+        MaterialPageRoute<void>(
+          builder: (_) => SignLab(location: widget.location),
+        ),
+      );
+      if (mounted && foreground) await start();
+      return;
+    }
+    final mode = choice as CameraMode?;
     if (!mounted ||
         mode == null ||
         !foreground ||
@@ -164,11 +198,11 @@ class LiveSignsState extends State<LiveSigns> with WidgetsBindingObserver {
       return;
     }
     final session = ++generation;
-    final save = mode != _Mode.preview;
-    routeId = mode == _Mode.route
+    final save = mode != CameraMode.preview;
+    routeId = mode == CameraMode.route
         ? DateTime.now().toUtc().toIso8601String()
         : null;
-    periodic = mode == _Mode.diagnostic || mode == _Mode.route;
+    periodic = mode == CameraMode.diagnostic || mode == CameraMode.route;
     routeSampler = RouteSampler();
     lastSample = -1000;
     setState(() => starting = true);
@@ -193,7 +227,7 @@ class LiveSignsState extends State<LiveSigns> with WidgetsBindingObserver {
       await controller.initialize();
       if (!mounted || generation != session || !foreground) return;
       collecting = save;
-      final prefs = await SharedPreferences.getInstance();
+      final prefs = settings;
       model = Detector.selected(prefs);
       if (!await model.installed()) {
         notify('Izaberi dostupan detektor u Podešavanjima.');
@@ -233,6 +267,8 @@ class LiveSignsState extends State<LiveSigns> with WidgetsBindingObserver {
         ).whenComplete(() => processing = null);
       });
       if (!mounted || generation != session || !foreground) return;
+      report = TripReport(detectorTitle(model), mode);
+      saveFailed = false;
       camera = controller;
       if (periodic) {
         diagnosticEnd = Timer(timeLimit, () {
@@ -334,6 +370,8 @@ class LiveSignsState extends State<LiveSigns> with WidgetsBindingObserver {
         }
       }
       if (!mounted || generation != session) return;
+      if (!mounted || generation != session) return;
+      report?.record(results);
       elapsed = timer.elapsedMilliseconds;
       final reason = collecting && routeId != null
           ? routeSampler.observe(results.map(asRing).toList(), now)
@@ -375,6 +413,7 @@ class LiveSignsState extends State<LiveSigns> with WidgetsBindingObserver {
             seen?.match(location, speeds, light, record: true);
           }
         } catch (e) {
+          saveFailed = true;
           collecting = false;
           collectionClock.stop();
           if (mounted && generation == session) {
@@ -428,7 +467,7 @@ class LiveSignsState extends State<LiveSigns> with WidgetsBindingObserver {
                       onPressed: starting || closing != null
                           ? null
                           : on
-                          ? () => stop()
+                          ? () => stop(manual: true)
                           : start,
                       icon: starting
                           ? const SizedBox.square(

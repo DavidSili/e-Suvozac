@@ -44,7 +44,27 @@ const catalog=[
   ['GREEN_SIGNAL','Zeleno svetlo','Semafori','lamp','2'],
   ['TRAFFIC_LIGHT','Semafor bez utvrđenog svetla','Semafori','lamp','3'],
   ['SUPPLEMENT','Dopunska tabla','Obaveštenja','plate','↔'],
-  ['OTHER','Drugi saobraćajni znak','Ostalo','plate','?']
+  ['OTHER','Drugi saobraćajni znak','Ostalo','plate','?'],
+  ['BUS_STOP','Autobusko stajalište','Obaveštenja','busStop'],
+  ['NO_LEFT_TURN','Zabranjeno skretanje levo','Zabrane','turnBan','left'],
+  ['NO_RIGHT_TURN','Zabranjeno skretanje desno','Zabrane','turnBan','right'],
+  ['CYCLE_PATH','Biciklistička staza','Obaveze','cyclePath'],
+  ['RED_YELLOW_SIGNAL','Crveno i žuto svetlo','Semafori','lamp','01'],
+  ['GREEN_ARROW_RIGHT','Uslovno desno · zelena strelica','Semafori','arrowSignal','right'],
+  ['GREEN_ARROW_LEFT','Uslovno levo · zelena strelica','Semafori','arrowSignal','left'],
+  ['ARROW_SIGNAL_OFF','Ugašena dodatna sekcija · strelica','Semafori','arrowSignal','off'],
+  ['RED_SIGNAL_LEFT','Strelica levo · crveno','Semafori','directionSignal','180:0'],
+  ['YELLOW_SIGNAL_LEFT','Strelica levo · žuto','Semafori','directionSignal','180:1'],
+  ['GREEN_SIGNAL_LEFT','Strelica levo · zeleno','Semafori','directionSignal','180:2'],
+  ['RED_YELLOW_SIGNAL_LEFT','Strelica levo · crveno i žuto','Semafori','directionSignal','180:01'],
+  ['RED_SIGNAL_STRAIGHT','Strelica pravo · crveno','Semafori','directionSignal','-90:0'],
+  ['YELLOW_SIGNAL_STRAIGHT','Strelica pravo · žuto','Semafori','directionSignal','-90:1'],
+  ['GREEN_SIGNAL_STRAIGHT','Strelica pravo · zeleno','Semafori','directionSignal','-90:2'],
+  ['RED_YELLOW_SIGNAL_STRAIGHT','Strelica pravo · crveno i žuto','Semafori','directionSignal','-90:01'],
+  ['RED_SIGNAL_RIGHT','Strelica desno · crveno','Semafori','directionSignal','0:0'],
+  ['YELLOW_SIGNAL_RIGHT','Strelica desno · žuto','Semafori','directionSignal','0:1'],
+  ['GREEN_SIGNAL_RIGHT','Strelica desno · zeleno','Semafori','directionSignal','0:2'],
+  ['RED_YELLOW_SIGNAL_RIGHT','Strelica desno · crveno i žuto','Semafori','directionSignal','0:01'],
 ].map(([id,title,group,shape,text],index)=>({id,title,group,shape,text,index}))
 const classes=new Map(catalog.map(c=>[c.id,c]))
 if(typeof module!=='undefined')module.exports={catalog,classes}

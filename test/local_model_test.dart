@@ -16,6 +16,26 @@ void main() {
       ...bytes,
     ]);
     final data = package(localClasses.join(','));
+    expect(
+      decodeModelPackage(package(localClasses.take(64).join(','))).bytes,
+      bytes,
+    );
+    expect(
+      decodeModelPackage(package(localClasses.take(60).join(','))).bytes,
+      bytes,
+    );
+    expect(
+      decodeModelPackage(package(localClasses.take(59).join(','))).bytes,
+      bytes,
+    );
+    expect(
+      decodeModelPackage(package(localClasses.take(57).join(','))).bytes,
+      bytes,
+    );
+    expect(
+      decodeModelPackage(package(localClasses.take(56).join(','))).bytes,
+      bytes,
+    );
     final model = decodeModelPackage(data);
     expect(model.bytes, bytes);
     expect(model.id, 'local_${sha256.convert(bytes)}');
@@ -36,14 +56,43 @@ void main() {
       row(55, 80),
       row(26, 120),
       row(56, 160),
-    ], const Size(200, 100));
+      row(57, 185),
+      row(58, 210),
+      row(59, 235),
+      row(60, 260),
+      row(61, 285),
+      row(62, 310),
+      row(63, 335),
+    ], const Size(355, 100));
+    final arrows = decodeObjects(Detector.custom, [
+      row(64, 360),
+      row(70, 385),
+      row(75, 410),
+      row(76, 435),
+    ], const Size(455, 100));
     expect(
-      found.map((f) => f.code),
-      containsAll(['RS:II-30', 'OTHER', 'SCHOOL']),
+      [...found, ...arrows].map((f) => f.code),
+      containsAll([
+        'RS:II-30',
+        'OTHER',
+        'SCHOOL',
+        'BUS_STOP',
+        'NO_LEFT_TURN',
+        'NO_RIGHT_TURN',
+        'CYCLE_PATH',
+        'RED_YELLOW_SIGNAL',
+        'GREEN_ARROW_RIGHT',
+        'GREEN_ARROW_LEFT',
+        'ARROW_SIGNAL_OFF',
+        'RED_SIGNAL_LEFT',
+        'GREEN_SIGNAL_STRAIGHT',
+        'RED_YELLOW_SIGNAL_RIGHT',
+      ]),
     );
-    expect(found.length, 4);
+    expect(found.length, 12);
+    expect(arrows.length, 3);
     expect(found.map((f) => f.attributes['kmh']), containsAll([10, 30]));
-    expect(localClasses.length, 56);
+    expect(localClasses.length, 76);
   });
   test('Prethodna lokalna verzija se može ponovo izabrati', () async {
     final id = 'local_${'a' * 64}';

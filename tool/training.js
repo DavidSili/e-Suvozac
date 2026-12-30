@@ -36,6 +36,14 @@ function icon(c){
   const slash='<path d="M8 56L56 8" stroke="#20262a" stroke-width="5"/>'
   let svg
   switch(c.shape){
+    case 'cyclePath':
+      svg=disk(blue)+'<g fill="none" stroke="white" stroke-width="2.3" stroke-linejoin="round" stroke-linecap="round"><circle cx="19" cy="38" r="8"/><circle cx="45" cy="38" r="8"/><path d="M19 38L26 26H40L31 38H19M31 38L24 21M20 21H27M45 38L38 18H44L46 20"/></g>'
+      break
+    case 'turnBan':
+      svg=disk('white',red,6)+'<path transform="'+(c.text==='right'?'translate(64 0) scale(-1 1)':'translate(0 0)')+'" d="M34 50V27H28V34L14 23L28 12V19H42V50Z"/>'+
+        '<path d="M13 13L51 51" stroke="'+red+'" stroke-width="5"/>'
+      break
+    case 'busStop':svg='<rect x="10" y="2" width="44" height="60" rx="3" fill="#1354a0"/><rect x="14" y="6" width="36" height="38" fill="white"/><path d="M17 33V19Q17 16 20 16H44L47 24V33Z"/><path stroke="white" stroke-width="6" stroke-dasharray="5 2" d="M19 22H45"/><circle cx="23" cy="34" r="3"/><circle cx="41" cy="34" r="3"/>';break
     case 'speed':case 'ring':svg=disk('white',red,7)+text(c.text,c.text.length>=3?21:27);break
     case 'stop':svg='<path d="M20 2H44L62 20V44L44 62H20L2 44V20Z" fill="'+red+'"/>'+text('STOP',18,'white',39);break
     case 'yield':svg='<path d="M6 10H58L32 55Z" fill="white" stroke="'+red+'" stroke-width="7" stroke-linejoin="round"/>';break
@@ -49,7 +57,21 @@ function icon(c){
     case 'parkingBan':case 'stoppingBan':svg=disk(blue,red,6)+'<path d="M13 13L51 51'+(c.shape==='stoppingBan'?'M13 51L51 13':'')+'" stroke="red" stroke-width="6"/>';break
     case 'end':case 'endAll':svg=disk('white','#555',3)+(c.shape==='end'?text('50',24,'#888'):'')+slash;break
     case 'cross':svg='<path d="M4 15L60 49M4 49L60 15" stroke="'+red+'" stroke-width="8"/>';break
-    case 'lamp':svg='<rect x="19" width="26" height="64" rx="8" fill="#203242"/>'+['red','gold','lime'].map((v,i)=>'<circle cx="32" cy="'+(12+i*20)+'" r="8" fill="'+(+c.text===i||c.text==='3'?v:'#526474')+'"/>').join('');break
+    case 'lamp':svg='<rect x="19" width="26" height="64" rx="8" fill="#203242"/>'+['red','gold','lime'].map((v,i)=>'<circle cx="32" cy="'+(12+i*20)+'" r="8" fill="'+(c.text.includes(String(i))||c.text==='3'?v:'#526474')+'"/>').join('');break
+    case 'directionSignal':{
+      const [angle,lit]=c.text.split(':')
+      svg='<rect x="19" width="26" height="64" rx="8" fill="#203242"/>'
+      ;['#ff4242','#ffd400','#48ff85'].forEach((color,i)=>{
+        svg+='<g transform="translate(32 '+(12+20*i)+') rotate('+angle+')"><circle r="9" fill="#101921"/>'
+        if(lit.includes(String(i)))svg+='<path fill="'+color+'" d="M-7 -2H0V-6L8 0L0 6V2H-7Z"/>'
+        svg+='</g>'
+      })
+      break
+    }
+    case 'arrowSignal':
+      svg='<rect x="6" y="6" width="52" height="52" rx="9" fill="#203242"/>'+disk('#101921','#526474',2)
+      if(c.text!=='off')svg+='<path transform="rotate('+(c.text==='left'?180:0)+' 32 32)" fill="#48ff85" d="M13 28H35V18L52 32L35 46V36H13Z"/>'
+      break
     default:svg=rect('white',14,36)+text(c.text)
   }
   return '<svg viewBox="0 0 64 64" aria-hidden="true">'+svg+'</svg>'
@@ -65,7 +87,10 @@ function renderCatalog(){
   $('catalog').replaceChildren(...items.map(c=>{
     const b=button(c.title,()=>{
       if(!current())return
-      edit(()=>Object.assign(current(),{code:c.id,status:'confirmed',value:current().code===c.id?current().value:''}))
+      edit(()=>{
+        Object.assign(current(),{code:c.id,status:'confirmed',value:current().code===c.id?current().value:''})
+        if(advanceAfterChoice)selectNextPending()
+      })
       $('picker').close()
     })
     b.insertAdjacentHTML('afterbegin',icon(c))
@@ -73,8 +98,10 @@ function renderCatalog(){
   }))
   if(!items.length)txt('catalog','Nema rezultata.')
 }
-function choose(){
+let advanceAfterChoice=false
+function choose(advance=false){
   if(!current())return
+  advanceAfterChoice=advance===true
   category='';$('search').value='';renderCatalog();modal('picker');$('search').focus()
 }
 $('choose').onclick=choose
@@ -209,14 +236,29 @@ $('undo').onclick=()=>{
   const last=historyStack.pop()
   selected=last.selected;frame.items=last.items;frame.complete=last.complete;render();persist()
 }
+function selectNextPending(){
+  const items=frame.items
+  for(let step=1;step<items.length;step++){
+    const next=(selected+step)%items.length
+    if(items[next].status==='pending'){
+      selected=next
+      drawMode=false
+      return
+    }
+  }
+}
 $('accept').onclick=()=>{
   if(!current())return
-  if(!classes.has(current().code))return choose()
-  edit(()=>{current().status='confirmed'})
+  if(!classes.has(current().code))return choose(true)
+  edit(()=>{current().status='confirmed';selectNextPending()})
 }
 $('reject').onclick=()=>{
   if(!current())return
-  edit(()=>{current().status=current().status==='rejected'?'pending':'rejected'})
+  edit(()=>{
+    if(current().status==='rejected'){current().status='pending';return}
+    current().status='rejected'
+    selectNextPending()
+  })
 }
 $('finish').onclick=async()=>{
   if(!frame||!photo||failed)return

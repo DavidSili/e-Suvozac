@@ -22,6 +22,13 @@ test('Završen kadar zahteva potvrđenu klasu ili odbačen predlog i ispravne ko
   assert.equal(validate(defaults,{items:[sign],complete:true}).items[0].value,'4,5 m')
   assert.equal(validate(defaults,{items:[],complete:true}).complete,true)
 })
+test('Glavni semafor i dodatna sekcija čuvaju se kao dva okvira',()=>{
+  for(const code of ['GREEN_ARROW_RIGHT','GREEN_ARROW_LEFT','ARROW_SIGNAL_OFF']){
+    const items=[{...sign,code:'RED_YELLOW_SIGNAL',box:[10,10,10,30]},
+      {...sign,code,box:[20,30,10,10]}]
+    assert.deepEqual(validate(defaults,{items,complete:true}).items.map(i=>i.code),['RED_YELLOW_SIGNAL',code])
+  }
+})
 test('Podela ne razdvaja istu vožnju i ostaje stabilna kada stigne nova',()=>{
   const rides=['b','b','c','d'].map(group=>({group}))
   const split=assignSplits(rides,{})

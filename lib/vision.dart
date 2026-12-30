@@ -8,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart';
 import 'collection_stats.dart';
 import 'sign_samples.dart';
+import 'signal_check.dart';
 import 'sign_reader.dart';
 
 enum Detector {
@@ -236,6 +237,9 @@ enum Detector {
         await reader.close();
       }
     }
+    for (var i = 0; i < results.length; i++) {
+      results[i] = verifyGreen(results[i], pixels, width, height);
+    }
     return results;
   }
 }
@@ -317,6 +321,26 @@ const _classes = [
   'HUMAN',
 ];
 const signLabels = {
+  'BUS_STOP': 'Autobusko stajalište',
+  'NO_LEFT_TURN': 'Zabranjeno skretanje levo',
+  'NO_RIGHT_TURN': 'Zabranjeno skretanje desno',
+  'CYCLE_PATH': 'Biciklistička staza',
+  'RED_YELLOW_SIGNAL': 'Crveno i žuto svetlo',
+  'GREEN_ARROW_RIGHT': 'Uslovno desno · zelena strelica',
+  'GREEN_ARROW_LEFT': 'Uslovno levo · zelena strelica',
+  'ARROW_SIGNAL_OFF': 'Ugašena dodatna sekcija · strelica',
+  'RED_SIGNAL_LEFT': 'Strelica levo · crveno',
+  'YELLOW_SIGNAL_LEFT': 'Strelica levo · žuto',
+  'GREEN_SIGNAL_LEFT': 'Strelica levo · zeleno',
+  'RED_YELLOW_SIGNAL_LEFT': 'Strelica levo · crveno i žuto',
+  'RED_SIGNAL_STRAIGHT': 'Strelica pravo · crveno',
+  'YELLOW_SIGNAL_STRAIGHT': 'Strelica pravo · žuto',
+  'GREEN_SIGNAL_STRAIGHT': 'Strelica pravo · zeleno',
+  'RED_YELLOW_SIGNAL_STRAIGHT': 'Strelica pravo · crveno i žuto',
+  'RED_SIGNAL_RIGHT': 'Strelica desno · crveno',
+  'YELLOW_SIGNAL_RIGHT': 'Strelica desno · žuto',
+  'GREEN_SIGNAL_RIGHT': 'Strelica desno · zeleno',
+  'RED_YELLOW_SIGNAL_RIGHT': 'Strelica desno · crveno i žuto',
   'STOP': 'Obavezno zaustavljanje · STOP',
   'PRIORITY': 'Put sa prvenstvom prolaza',
   'NO_VEHICLES': 'Zabrana saobraćaja u oba smera',
@@ -359,14 +383,18 @@ const signLabels = {
   'SHARP_RIGHT': 'Oštra krivina udesno',
   'ROAD_WORK': 'Radovi',
   'TURN_RIGHT': 'Skretanje udesno',
-  'TRAFFIC_LIGHT': 'Semafor',
+  'TRAFFIC_LIGHT': 'Semafor · boja nepoznata',
   'UNKNOWN': 'Nepoznat znak',
   'RS:II-30': 'Ograničenje brzine',
 };
 
-String description(SignCandidate s) {
+String categoryTitle(SignCandidate s) {
   final speed = s.attributes['kmh'];
-  final title = speed == null ? (signLabels[s.code] ?? s.code) : '$speed km/h';
+  return speed == null ? (signLabels[s.code] ?? s.code) : '$speed km/h';
+}
+
+String description(SignCandidate s) {
+  final title = categoryTitle(s);
   return s.confidence == null
       ? title
       : '$title · ${(s.confidence! * 100).round()}%';

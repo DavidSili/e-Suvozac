@@ -15,6 +15,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'mark_form.dart';
 import 'map_view.dart';
 import 'map_tracking.dart';
+import 'map_motion.dart';
 import 'road_mark.dart';
 import 'approach.dart';
 import 'road_limits.dart';
@@ -207,6 +208,7 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
       saveView();
     }
     if (state == AppLifecycleState.paused) {
+      motionTimer?.cancel();
       stream?.cancel();
       stream = null;
     }
@@ -225,6 +227,42 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
   List<RoadMark> marks = [];
   bool ready = false, starting = false;
   final tracking = MapTracking();
+  final vehicle = ValueNotifier<VehiclePose?>(null);
+  Timer? motionTimer;
+  DateTime? lastDirection;
+
+  void animateFix(Position pos) {
+    motionTimer?.cancel();
+    final age = DateTime.now().difference(pos.timestamp);
+    if (heading != null) lastDirection = pos.timestamp;
+    final recent =
+        lastDirection != null &&
+        pos.timestamp.difference(lastDirection!) < MapMotion.horizon;
+    final motion = MapMotion(
+      here!,
+      heading: heading ?? (recent ? vehicle.value?.bearing : null),
+      speed: pos.speed,
+      accuracy: pos.accuracy,
+      initialAge: age.isNegative ? Duration.zero : age,
+      from: vehicle.value?.point,
+    );
+    final watch = Stopwatch()..start();
+    void paintPosition() {
+      final pose = motion.at(watch.elapsed);
+      vehicle.value = pose;
+      if (mapReady) tracking.followPosition(map, pose.point);
+      if (pose.bearing == null) motionTimer?.cancel();
+    }
+
+    paintPosition();
+    if (motion.bearing != null) {
+      motionTimer = Timer.periodic(
+        const Duration(milliseconds: 50),
+        (_) => paintPosition(),
+      );
+    }
+  }
+
   StreamSubscription<Position>? stream;
   Timer? expiry;
   LatLng? here;
@@ -399,6 +437,8 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
   }
 
   void clearFix(String reason, {bool permissionMissing = false}) {
+    motionTimer?.cancel();
+    if (mounted) vehicle.value = null;
     tracker.resetMotion();
     approach.reset();
     roadCourse.reset();
@@ -440,7 +480,7 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
         here != null &&
         lastFix != null &&
         DateTime.now().difference(lastFix!) < const Duration(seconds: 10)) {
-      tracking.followPosition(map, here!);
+      tracking.followPosition(map, vehicle.value?.point ?? here!);
       if (stream != null) return;
     }
     starting = true;
@@ -464,12 +504,19 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
       if (!mounted) return;
       stream =
           Geolocator.getPositionStream(
-            locationSettings: const LocationSettings(
-              accuracy: LocationAccuracy.high,
+            locationSettings: AndroidSettings(
+              accuracy: LocationAccuracy.bestForNavigation,
+              intervalDuration: const Duration(milliseconds: 500),
+              distanceFilter: 0,
             ),
           ).listen(
             (pos) {
               if (!mounted) return;
+              if (here != null &&
+                  lastFix != null &&
+                  !pos.timestamp.isAfter(lastFix!)) {
+                return;
+              }
               expiry?.cancel();
               final age = DateTime.now().difference(pos.timestamp);
               if (pos.accuracy > 50 || age.inSeconds >= 10) {
@@ -530,7 +577,7 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
                   sound) {
                 playWarning();
               }
-              tracking.followPosition(map, here!);
+              animateFix(pos);
             },
             onError: (_) => clearFix('GPS nedostupan'),
             onDone: () => clearFix('GPS zaustavljen'),
@@ -550,6 +597,8 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
     stream?.cancel();
     clock?.cancel();
     expiry?.cancel();
+    motionTimer?.cancel();
+    vehicle.dispose();
     map.dispose();
     super.dispose();
   }
@@ -923,13 +972,15 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
                     final wasTracking = tracking.enabled;
                     tracking.handle(event);
                     if (tracking.enabled != wasTracking) setState(() {});
-                    if (here != null &&
-                        tracking.needsCenter(event.camera, here!)) {
+                    final shown = vehicle.value?.point;
+                    if (shown != null &&
+                        tracking.needsCenter(event.camera, shown)) {
                       WidgetsBinding.instance.addPostFrameCallback((_) {
+                        final current = vehicle.value?.point;
                         if (mounted &&
-                            here != null &&
-                            tracking.needsCenter(map.camera, here!)) {
-                          tracking.followPosition(map, here!);
+                            current != null &&
+                            tracking.needsCenter(map.camera, current)) {
+                          tracking.followPosition(map, current);
                         }
                       });
                     }
@@ -987,15 +1038,6 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
                               ),
                             ),
                           ),
-                      if (here != null)
-                        Marker(
-                          point: here!,
-                          child: const Icon(
-                            Icons.my_location,
-                            color: Colors.blue,
-                            size: 30,
-                          ),
-                        ),
                       for (final m in marks)
                         Marker(
                           point: m.point,
@@ -1032,6 +1074,52 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
                           ),
                         ),
                     ],
+                  ),
+                  ValueListenableBuilder<VehiclePose?>(
+                    valueListenable: vehicle,
+                    builder: (_, pose, _) => IgnorePointer(
+                      child: MarkerLayer(
+                        markers: [
+                          if (pose != null)
+                            Marker(
+                              point: pose.point,
+                              width: 42,
+                              height: 42,
+                              child: DecoratedBox(
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  color: pose.estimated && pose.bearing == null
+                                      ? Colors.blueGrey
+                                      : Colors.blue.shade700,
+                                  border: Border.all(
+                                    color: Colors.white,
+                                    width: 3,
+                                  ),
+                                  boxShadow: const [
+                                    BoxShadow(
+                                      blurRadius: 5,
+                                      color: Colors.black38,
+                                    ),
+                                  ],
+                                ),
+                                child: Transform.rotate(
+                                  angle: (pose.bearing ?? 0) * math.pi / 180,
+                                  child: Icon(
+                                    pose.bearing == null
+                                        ? Icons.my_location
+                                        : Icons.navigation,
+                                    size: 26,
+                                    color: Colors.white,
+                                    semanticLabel: pose.estimated
+                                        ? 'Procenjena lokacija'
+                                        : 'GPS lokacija',
+                                  ),
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
                   ),
                   const MapWheelZoom(),
                   const MapCompass(),

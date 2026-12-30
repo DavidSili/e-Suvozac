@@ -32,7 +32,8 @@ test('Istorija prepoznaje aktivan proces i ne dozvoljava paralelni trening',t=>{
   assert.deepEqual(jobs.versions().map(v=>v.status),['running','done'])
   assert.throws(()=>jobs.start({epochs:1,batch:2}),/u toku/)
 })
-test('Android i panel koriste identične indekse za svih 56 klasa',()=>{
+test('Android i panel koriste identične indekse klasa',()=>{
+  assert.equal(catalog[56].id,'BUS_STOP')
   const dart=fs.readFileSync(path.join(__dirname,'../lib/local_model.dart'),'utf8')
   const labels=Array.from(dart.matchAll(/^\s*'([A-Z0-9_]+)',/gm),m=>m[1])
   assert.deepEqual(labels,catalog.map(c=>c.id))

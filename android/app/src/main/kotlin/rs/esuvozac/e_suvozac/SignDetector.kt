@@ -28,6 +28,7 @@ class SignDetector(private val root: File, messenger: BinaryMessenger) : AutoClo
             try {
                 when (call.method) {
                     "root" -> reply.success(root.absolutePath)
+                    "classCount" -> reply.success(classCount(call.argument<String>("model")!!))
                     "release" -> { release(); reply.success(null) }
                     "detect" -> reply.success(detect(
                         call.argument<String>("model")!!,
@@ -56,6 +57,18 @@ class SignDetector(private val root: File, messenger: BinaryMessenger) : AutoClo
         release()
     }
 
+    @Synchronized private fun classCount(model: String): Int {
+        check(!closed)
+        require(model.matches(Regex("local_[0-9a-f]{64}")))
+        return OrtSession.SessionOptions().use { options ->
+            options.setIntraOpNumThreads(1)
+            env.createSession(File(root, "$model.onnx").readBytes(), options).use { net ->
+                val out = net.outputInfo.values.single().info as ai.onnxruntime.TensorInfo
+                out.shape[1].toInt() - 4
+            }
+        }
+    }
+
     @Synchronized private fun detect(model: String, rgba: ByteArray, w: Int, h: Int, live: Boolean): List<FloatArray> {
         check(!closed)
         val custom = model.matches(Regex("local_[0-9a-f]{64}"))
@@ -80,7 +93,12 @@ class SignDetector(private val root: File, messenger: BinaryMessenger) : AutoClo
             val info = net.inputInfo.values.first().info as ai.onnxruntime.TensorInfo
             require(info.shape.contentEquals(longArrayOf(1,3,640,640)))
             val out = net.outputInfo.values.first().info as ai.onnxruntime.TensorInfo
-            require(out.shape.contentEquals(longArrayOf(1,60,8400)))
+            require(out.shape.contentEquals(longArrayOf(1,60,8400)) ||
+                    out.shape.contentEquals(longArrayOf(1,61,8400)) ||
+                    out.shape.contentEquals(longArrayOf(1,63,8400)) ||
+                    out.shape.contentEquals(longArrayOf(1,64,8400)) ||
+                    out.shape.contentEquals(longArrayOf(1,68,8400)) ||
+                    out.shape.contentEquals(longArrayOf(1,80,8400)))
             require(out.type == ai.onnxruntime.OnnxJavaType.FLOAT)
         }
         val scale = size.toFloat() / maxOf(w, h)
@@ -112,7 +130,7 @@ class SignDetector(private val root: File, messenger: BinaryMessenger) : AutoClo
             net.run(mapOf(net.inputNames.first() to tensor)).use { output ->
                 if (yolo) {
                     val buf = (output[0] as OnnxTensor).floatBuffer
-                    val classes = if (custom) 56 else 23
+                    val classes = if (custom) buf.remaining()/8400 - 4 else 23
                     val n = buf.remaining()/(4+classes)
                     for (i in 0 until n) {
                         var cls = -1

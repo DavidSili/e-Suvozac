@@ -1,4 +1,4 @@
-﻿# e-Suvozač
+# e-Suvozač
 
 Flutter prototip za Android. Isprobaj ga dok si parkiran. Aplikacija nije proverena za upotrebu u saobraćaju.
 
@@ -39,6 +39,7 @@ Oznake se čuvaju lokalno u SharedPreferences. Nema naloga ni servera za oznake.
 - lib/road_mark.dart prikazuje enum, klase, JSON i sortiranje. Probaj da promeniš radijus i prilagodiš test u test/widget_test.dart.
 - lib/mark_form.dart prikazuje StatefulWidget, proveru unosa i vraćanje rezultata kroz Navigator.
 - lib/main.dart povezuje GPS tok, setState, mapu i lokalno čuvanje. Brzina je procena iz GPS-a. Uzorke starije od 10 sekundi ili sa prijavljenom greškom preko 50 m odbacujemo.
+- Na Androidu tražimo ažuriranja na 500 ms. Učestalost zavisi od uređaja. Strelica prati smer vožnje. Između očitavanja mapa procenjuje položaj na 50 ms, do 2 s i najviše 35 m. Siva oznaka predstavlja zaustavljenu procenu. Upozorenja i podaci uz slike koriste samo primljene lokacije.
 
 ## Zone škole u Srbiji
 
@@ -116,17 +117,23 @@ Na fotografiji brojevi okvira odgovaraju redosledu rezultata. Procenat predstavl
 
 ### Kamera uživo na mapi
 
-Dok si parkiran dodirni kameru u gornjem levom uglu mape. „Samo pregled” obrađuje kadrove bez upisa u zbirku. „Uključi i čuvaj” uključuje čuvanje samo za tu sesiju, nezavisno od prekidača za pojedinačne fotografije. Dozvoli pristup kameri. Mikrofon se ne koristi.
+Dok si parkiran dodirni kameru u gornjem levom uglu mape. „Samo prepoznavanje” obrađuje kadrove bez upisa u zbirku. „Prepoznavanje i čuvanje” uključuje čuvanje samo za tu sesiju, nezavisno od prekidača za pojedinačne fotografije. Dozvoli pristup kameri. Mikrofon se ne koristi.
 
 Oko skriva ili prikazuje poslednji obrađeni kadar. Žuti okviri označavaju kandidate, a upitnik nepročitan broj. FPS označava učestalost analize, najviše četiri kadra u sekundi. Prikazano vreme obuhvata konverziju, detekciju i čitanje broja. Rezultati ne menjaju upozorenja ni ograničenje na mapi. Crveno dugme zaustavlja kameru. Otvaranje podešavanja i odlazak u pozadinu takođe prekidaju sesiju.
 
 U režimu čuvanja ponovljeni kandidat sličnog položaja pokreće upis celog kadra i svih njegovih isečaka uz svežu GPS poziciju ako je dostupna. Posle prekida dužeg od 1,6 sekundi isti znak može ponovo pokrenuti upis. Ovo je približna procena prolaska. Brzo pomeranje, različiti znakovi na istom mestu i zaklanjanje mogu izazvati duplikate ili propuštene znakove. Video se ne snima. Za pregled i izvoz otvori Podešavanja → Proba čitanja znakova → Zbirka i izvoz.
 
-„Dijagnostika · 60 s” pokreće zasebnu probu. Čuva najviše jedan kadar u sekundi, uključujući one bez detekcija, uz dostupan GPS. Kamera se posle jednog minuta isključuje. Možeš je ranije zaustaviti crvenim dugmetom. U zbirci ovi kadrovi nose oznaku „Test”. Režim pomaže pri pregledu promašaja, posebno u sumrak i noću. Analiza i dalje traži crvenu boju i prsten od najmanje 40 piksela. Pri slabom osvetljenju koristi blaži prag svetline, što može povećati broj pogrešnih detekcija.
+„Dijagnostika” pokreće zasebnu probu. Čuva najviše jedan kadar u sekundi, uključujući one bez detekcija, uz dostupan GPS. Kamera se posle jednog minuta isključuje. Možeš je ranije zaustaviti crvenim dugmetom. U zbirci ovi kadrovi nose oznaku „Test”. Režim pomaže pri pregledu promašaja, posebno u sumrak i noću. Analiza i dalje traži crvenu boju i prsten od najmanje 40 piksela. Pri slabom osvetljenju koristi blaži prag svetline, što može povećati broj pogrešnih detekcija.
+
+U meniju kamere vidiš izabrani model i zauzeće zbirke. „Promeni” otvara izbor modela koji važi i za pojedinačne fotografije i za kameru na mapi. Broj kategorija označava veličinu kataloga modela, bez garancije da je za svaku kategoriju bilo primera na treningu.
+
+Kada ručno zaustaviš režim sa čuvanjem, otvara se izveštaj. Posle automatskog zaustavljanja otvori „Poslednji izveštaj” u meniju kamere dok si parkiran. Telefon pamti poslednji izveštaj režima sa čuvanjem. Detekcije se broje po kadru pa se isti znak može pojaviti više puta. FPS meri obrađene kadrove u sekundi.
 
 ### Testna ruta
 
-Dok si parkiran izaberi kameru → „Testna ruta · do 15 min”. Prvi obrađeni kadar čuva se odmah. Ponovljena detekcija novog kandidata pokreće čuvanje čim je potvrđena. Ako dve sekunde nema upisa, čuva se prvi sledeći obrađeni kadar, čak i kada je prazan. Svaki upis ponovo pokreće interval. Ako se oba uslova poklope, kadar se čuva jednom. GPS filter duplikata se preskače da bi ostali podaci iz različitih vožnji. Postojeća kvota zbirke i dalje važi.
+Kada model prijavi zeleno svetlo na glavnom semaforu, aplikacija proverava raspored i boju svetla u uspravnom okviru. Ako ne može da potvrdi boju, prikazuje „Semafor · boja nepoznata”. Pri promeni rezultata izvorni kod i ocena modela ostaju u atributima snimka. Provera je eksperimentalna i ne daje dozvolu za prolazak.
+
+Dok si parkiran izaberi kameru → „Testna ruta”. Prvi obrađeni kadar čuva se odmah. Ponovljena detekcija novog kandidata pokreće čuvanje čim je potvrđena. Ako dve sekunde nema upisa, čuva se prvi sledeći obrađeni kadar, čak i kada je prazan. Svaki upis ponovo pokreće interval. Ako se oba uslova poklope, kadar se čuva jednom. GPS filter duplikata se preskače da bi ostali podaci iz različitih vožnji. Postojeća kvota zbirke i dalje važi.
 
 Bez detekcija očekuj do oko 150 kadrova za pet minuta i 300 za deset. Sporija obrada može smanjiti broj kadrova. Uz detekcije ih može biti više. Sesiju završi crvenim dugmetom kad se parkiraš. Svaka nova sesija dobija svoj `routeId`. Polje `captureReason` razlikuje `interval` i `detection`.
 
@@ -168,7 +175,7 @@ Aplikacija lokalno traži do pet najvećih crvenih prstenova na svetloj podlozi 
 
 ### Razvojna zbirka i pregled na računaru
 
-1. U „Probi čitanja znakova” uključi „Čuvaj za učenje”. Izbor ostaje sačuvan. Ugrađeni primer se preskače. Čuvaju se i kadrovi bez rezultata za naknadno označavanje propuštenih znakova.
+1. U „Probi čitanja znakova” uključi „Čuvaj pojedinačne slike za učenje”. Izbor ostaje sačuvan. Ugrađeni primer se preskače. Čuvaju se i kadrovi bez rezultata za naknadno označavanje propuštenih znakova.
 2. „Zbirka i izvoz” prikazuje kadrove, isečke i procene. Ikonica gore desno otvara limit i GPS filter. Početni limit je 2 GB. Izaberi 1, 2, 5, 10 ili 20 GB ili upiši svoju vrednost. Kada nema mesta, nova slika se ne dodaje. Smanjivanje limita ne briše snimke. Zbirka je u privatnoj Android fascikli bez automatske rezervne kopije i briše se deinstalacijom.
 3. Dugmetom ZIP izvezi zbirku, prenesi je na računar i raspakuj u zasebnu privatnu fasciklu izvan javnog web direktorijuma. Arhiva nije šifrovana i može sadržati koordinate, lica i tablice. Brisanje na telefonu ne uklanja već izvezene kopije.
 4. Otvori [tool/review.html](tool/review.html) lokalno u Chrome-u ili Edge-u. Izaberi raspakovanu fasciklu koja sadrži direktorijume `frame-…` i dozvoli upis. Izaberi kandidata iz liste, potvrdi, ispravi ili odbaci procenu. Za propušten znak prevuci okvir preko slike i unesi oznaku. Za znak i dopunsku tablu možeš uneti istu grupu.
@@ -178,9 +185,9 @@ Aplikacija lokalno traži do pet najvećih crvenih prstenova na svetloj podlozi 
 
 Novi zapisi (verzija 2) koriste `frame.jpg` kvaliteta 90, `sample.json` i po jedan PNG za svakog kandidata telefona isečen pre JPEG kompresije. Podržani su i stari zapisi sa `frame.png`. Okvir je [x, y, širina, visina] u pikselima od gornjeg levog ugla. Predviđanje sadrži oznaku, atribute, sirovo očitavanje i pouzdanost ako je dostupna. Nepoznati kandidati imaju oznaku `UNKNOWN`. Ručno dodati okviri u pregledu imaju `id: null`. Izvorna procena ostaje neizmenjena.
 
-GPS filter radi samo u režimu „Uključi i čuvaj”. Preskače ponovljeno očitavanje jednog broja ako u zbirci postoji zapis iste verzije detektora sa istom kategorijom osvetljenja, na udaljenosti do 20 m i uz razliku smera do 20°. Traži prijavljenu grešku do 10 m. Položaj vozila i prosečna svetlina kadra su približni pokazatelji. Ako se brišu preneti kadrovi, sledeća sesija ih više ne koristi za poređenje.
+GPS filter radi samo u režimu „Prepoznavanje i čuvanje”. Preskače ponovljeno očitavanje jednog broja ako u zbirci postoji zapis iste verzije detektora sa istom kategorijom osvetljenja, na udaljenosti do 20 m i uz razliku smera do 20°. Traži prijavljenu grešku do 10 m. Položaj vozila i prosečna svetlina kadra su približni pokazatelji. Ako se brišu preneti kadrovi, sledeća sesija ih više ne koristi za poređenje.
 
-„Statistika i prenos” prikazuje prosečnu veličinu kompleta u zbirci. Brzina popunjavanja računa se iz sačuvanih bajtova i trajanja završenih sesija „Uključi i čuvaj”. Preostali sati procenjuju se prema limitu zbirke. Stvarno slobodan prostor na uređaju može biti manji.
+„Statistika i prenos” prikazuje prosečnu veličinu kompleta u zbirci. Brzina popunjavanja računa se iz sačuvanih bajtova i trajanja završenih sesija „Prepoznavanje i čuvanje”. Preostali sati procenjuju se prema limitu zbirke. Stvarno slobodan prostor na uređaju može biti manji.
 
 Za kameru se beleži poslednja GPS pozicija vozila pre otvaranja kamere ako je mlađa od 10 sekundi. To nije tačan položaj znaka. Za galeriju se ne beleži lokacija. Vreme označava početak postupka izbora ili snimanja. Panel podržava proizvoljne kategorije, ali automatski čitač još traži samo crvene krugove sa brojem. Ispravke se ne koriste automatski za treniranje.
 
@@ -205,6 +212,8 @@ Na snimcima sa lokalnih puteva porediti modele za evropske znakove, uključujuć
 
 Lokalna zbirka je u `.tools/training/`. Kopiraj je na sigurno mesto za rezervnu kopiju, posebno `reviews/` i `splits.json`. ZIP sa telefona ne sadrži naknadne ispravke. Fotografije mogu sadržati lica i tablice. U `exports/` su pripremljene fotografije, normalizovani YOLO okviri, `data.yaml` i `manifest.json`. Pokretanje obuke i postavljanje treniranog modela na telefon su odvojeni koraci. Podaci iz ove zbirke su zasebni od ručnog pregleda u staroj laboratoriji.
 
+Glavni semafor sa strelicama označi jednim okvirom oko sva tri polja i izaberi smer i trenutno svetlo. Za istovremeno crveno i žuto svetlo označi glavni semafor jednim okvirom. Dodatnu sekciju označi posebnim okvirom prema smeru zelene strelice ili kao ugašenu ako je jasno vidiš i nije upaljena.
+
 ### Trening, verzije i Android
 
 Na ovom računaru je radno okruženje pripremljeno. Na novom Windows računaru instaliraj Node.js i uv, pokreni `tool/setup-trainer.cmd`, a zatim `tool/lab.cmd`. Instalacija preuzima Python 3.12, PyTorch, Ultralytics i početni YOLO11n. Uz prepoznatu NVIDIA instalaciju preuzima se CUDA varijanta PyTorcha. Za sam trening računar koristi GPU kada je dostupan ili CPU. Instalacija i preuzimanje težina zahtevaju internet. Slike i oznake obrađuju se lokalno.
@@ -216,7 +225,7 @@ Na ovom računaru je radno okruženje pripremljeno. Na novom Windows računaru i
 5. Preuzmi `.esmodel` i prenesi ga na telefon ili izaberi „Kopiraj na USB telefon” za jedan povezan fizički uređaj sa odobrenim USB otklanjanjem grešaka i instaliranim ADB-om. Paket završava u fascikli Download. U aplikaciji otvori **Podešavanja → Proba čitanja znakova → Uvezi moj model**. Uvozi samo sopstvene pakete. Aplikacija proverava kontrolnu sumu, redosled klasa, oblik izlaza i probno izvršavanje. Kontrolna suma ne dokazuje poreklo paketa.
 6. Kratki identifikator u listi na telefonu odgovara identifikatoru verzije u panelu. Izbor ranije verzije vraća taj model za fotografije i kameru uživo. Možeš ponovo izabrati ugrađene detektore. Kompatibilne verzije ESUV1 ne zahtevaju novi APK. Modeli su probni i ne menjaju ograničenja na mapi.
 
-ESUV1 sadrži zaglavlje, SHA-256, redosled 56 klasa iz kataloga i ONNX sa ulazom 1 × 3 × 640 × 640 i izlazom 1 × 60 × 8400. Promena redosleda ili broja klasa zahteva usklađivanje sa telefonom. Za dokumentaciju pogledaj [Ultralytics izvoz](https://docs.ultralytics.com/modes/export/) i [događaje tokom treninga](https://docs.ultralytics.com/usage/callbacks/).
+ESUV1 sadrži zaglavlje, SHA-256, redosled 76 klasa iz kataloga i ONNX sa ulazom 1 × 3 × 640 × 640 i izlazom 1 × 80 × 8400. Aplikacija prihvata i ranije modele sa 56, 57, 59, 60 ili 64 klase. Promena redosleda ili broja klasa zahteva usklađivanje sa telefonom. Za dokumentaciju pogledaj [Ultralytics izvoz](https://docs.ultralytics.com/modes/export/) i [događaje tokom treninga](https://docs.ultralytics.com/usage/callbacks/).
 
 ### Pokretanje i poređenje modela
 
