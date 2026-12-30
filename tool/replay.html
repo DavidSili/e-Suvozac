@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="sr-Latn"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>e-Suvozač · Poređenje vožnje</title>
+<style>
+body{font:16px system-ui;background:#10232e;color:white;margin:2% auto;padding:0 3%;max-width:1140px}
+button,select{padding:10px;border:0;border-radius:8px;background:#d8eeef;color:#103341;font:inherit}
+button{cursor:pointer}button:hover{background:#54dfbf}nav{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+main{display:flex;gap:15px}article{width:50%;background:#1c3745;border-radius:12px;text-align:center}
+svg{width:100%;height:53vh}p{color:#cbdee6}h3{font-size:15px}small{display:block;padding:10px}
+</style>
+<p id="info"></p>
+<nav><select id="filter"><option value="all">Svi kadrovi</option><option value="diff">Različite oznake</option><option value="only">Samo novi pronašao</option><option value="lost">Samo stari pronašao</option><option value="light">Semafori</option><option value="test">Testni skup</option><option value="unlabeled">Van izvoza</option></select>
+<button id="prev">←</button><button id="play">Pusti</button><button id="next">→</button><select id="jump"></select></nav>
+<p id="title"></p><button id="editFrame" hidden>Otvori kadar za označavanje</button><main><article id="old"></article><article id="new"></article></main>
+<p id="truth"></p><p>Prag 40% · Sirove ONNX detekcije na fotografijama, bez naknadne provere boje. Razlike su poređenje oznaka po kadru, bez poređenja položaja. Klik na sliku otvara original.</p>
+<script>
+const data=/*DATA*/
+const $=id=>document.getElementById(id)
+const name=c=>data.labels[c]||c
+let rows=[],i=0,timer,blob,request=0
+if(data.panel){
+ $('editFrame').hidden=false
+ $('editFrame').onclick=()=>{if(rows[i])parent.postMessage({editReplay:rows[i].key},location.origin==='null'?'*':location.origin)}
+}
+const total=k=>data.frames.reduce((n,f)=>n+f[k].length,0)
+$('info').textContent='Paket #'+data.batch+' · '+data.frames.length+' slika · Detekcije po kadrovima '+total('old')+' → '+total('new')
+const codes=list=>list.map(o=>o.code).sort().join()
+async function show(){
+ const seq=++request
+ const f=rows[i]
+ $('editFrame').disabled=!f
+ if(blob){URL.revokeObjectURL(blob);blob=null}
+ $('old').replaceChildren();$('new').replaceChildren()
+ $('jump').selectedIndex=i
+ $('title').textContent=f?(i+1)+' / '+rows.length+' · #'+data.batch+' - '+f.n+' · '+f.part:'Nema kadrova'
+ $('truth').textContent=f&&f.part!=='unlabeled'?'Oznake u izvozu · '+(f.truth.map(o=>name(o.code)).join(', ')||'Bez oznaka'):''
+ if(!f)return
+ let url='../../.tools/training/images/'+f.key+f.ext
+ if(data.panel){
+   try{
+     const res=await fetch('/training/image/'+f.key,{headers:{'X-Lab':'training'}})
+     if(!res.ok)throw Error()
+     const bytes=await res.blob()
+     if(seq!==request)return
+     blob=url=URL.createObjectURL(bytes)
+   }catch{if(seq===request){stop();$('title').textContent='Slika nije dostupna.'}return}
+ }
+ for(const k of ['old','new']){
+  const panel=$(k);panel.replaceChildren()
+  if(!f)continue
+  const img=new Image()
+  img.onload=()=>{
+   if(request!==seq)return
+   const h=document.createElement('h3')
+   h.textContent=(k==='old'?'Levo':'Desno')+' · '+data[k]
+   const link=document.createElement('a');link.href=url;link.target='_blank'
+   const svg=tag=>document.createElementNS('http://www.w3.org/2000/svg',tag)
+   const view=svg('svg'),photo=svg('image')
+   view.setAttribute('viewBox',[0,0,img.width,img.height].join(' '))
+   photo.setAttribute('href',url);photo.setAttribute('width',img.width);photo.setAttribute('height',img.height);view.append(photo)
+   for(const hit of f[k]){
+    const r=svg('rect')
+    ;['x','y','width','height'].forEach((a,j)=>r.setAttribute(a,hit.box[j]))
+    r.setAttribute('fill','none');r.setAttribute('stroke',k==='new'?'#42ffbb':'#ffcf33');r.setAttribute('stroke-width',3);view.append(r)
+   }
+   link.append(view)
+   const details=document.createElement('small')
+   details.textContent=f[k].map(o=>name(o.code)+' '+Math.round(o.score*100)+'%').join(' · ')||'Bez detekcija'
+   panel.replaceChildren(h,link,details)
+  }
+  img.src=url
+ }
+}
+function stop(){clearInterval(timer);timer=null;$('play').textContent='Pusti'}
+function step(n){if(rows.length){i=(i+n+rows.length)%rows.length;show()}}
+$('filter').onchange=()=>{
+ stop();i=0
+ const mode=$('filter').value
+ rows=data.frames.filter(f=>mode==='all'||f.part===mode||mode==='diff'&&codes(f.old)!==codes(f.new)||mode==='only'&&!f.old.length&&f.new.length||mode==='lost'&&f.old.length&&!f.new.length||mode==='light'&&/SIGNAL|LIGHT|ARROW/.test(codes(f.old)+codes(f.new)))
+ $('jump').replaceChildren(...rows.map(f=>new Option('#'+data.batch+' - '+f.n)))
+ show()
+}
+$('prev').onclick=()=>step(-1);$('next').onclick=()=>step(1)
+$('jump').onchange=()=>{i=$('jump').selectedIndex;show()}
+$('play').onclick=()=>{if(timer||!rows.length)return stop();$('play').textContent='Pauza';timer=setInterval(()=>step(1),1000)}
+$('filter').onchange()
+</script></html>

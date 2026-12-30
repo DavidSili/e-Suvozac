@@ -57,7 +57,8 @@ def epoch_end(trainer):
     row = metrics(trainer.validator.metrics)
     row["epoch"] = epoch
     state["history"].append(row)
-    update(epoch=epoch, latest=row)
+    best = trainer.stopper.best_epoch
+    update(epoch=epoch, latest=row, bestEpoch=best, stale=epoch-best)
 
 
 def run():
@@ -87,11 +88,12 @@ def run():
                   project=str(job), exist_ok=True)
     # Mirroring changes arrows, digits and the meaning of left/right signs.
     model.train(**common, name="fit", epochs=config["epochs"], fliplr=0, flipud=0,
-                amp=False, patience=0, seed=42, save=True, mosaic=0.0)
+                amp=False, patience=config.get("patience", 20), seed=42, save=True, mosaic=0.0)
     check()
     best = job / "fit" / "weights" / "best.pt"
     split = "test" if manifest["objects"]["test"] else "val"
-    update(stage="Provera na istom skupu", split=split)
+    update(stage="Provera na istom skupu", split=split,
+           earlyStopped=state["epoch"] < config["epochs"])
     for key, weights in [("previous", config.get("parentWeights")), ("current", best)]:
         if not weights:
             continue

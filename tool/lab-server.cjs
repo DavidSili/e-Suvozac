@@ -82,6 +82,9 @@ async function main(){
   const training=require('./training.cjs').createTraining({sessions,models,detect})
   const jobs=require('./model-jobs.cjs').modelJobs(path.join(root,'training'))
   files.set('models.js','text/javascript')
+  files.set('replay.js','text/javascript')
+  files.set('replay.html','text/plain')
+  const replay=require('./replay-jobs.cjs').replayJobs(path.join(root,'training'),jobs)
   let busy=false
   const server=http.createServer(async(req,res)=>{
     const host=address(req.socket.localPort)
@@ -92,7 +95,7 @@ async function main(){
     if(req.url.startsWith('/training/')){
       if(req.headers['x-lab']!=='training'||(req.headers.origin&&req.headers.origin!=='http://'+host)||
         (req.method==='POST'&&req.headers.origin!=='http://'+host))return fail(403)
-      try{await (req.url.startsWith('/training/jobs/')?jobs:training).handle(req,res)}
+      try{await (req.url.startsWith('/training/jobs/')?jobs:req.url.startsWith('/training/replay/')?replay:training).handle(req,res)}
       catch(error){res.writeHead(400);res.end(JSON.stringify({error:error.message}))}
       return
     }

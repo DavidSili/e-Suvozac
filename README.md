@@ -214,7 +214,17 @@ Lokalna zbirka je u `.tools/training/`. Kopiraj je na sigurno mesto za rezervnu 
 
 Glavni semafor sa strelicama označi jednim okvirom oko sva tri polja i izaberi smer i trenutno svetlo. Za istovremeno crveno i žuto svetlo označi glavni semafor jednim okvirom. Dodatnu sekciju označi posebnim okvirom prema smeru zelene strelice ili kao ugašenu ako je jasno vidiš i nije upaljena.
 
+### Replay vožnje
+
+U „Priprema za trening” otvori „Replay vožnje”. Izaberi broj uvezenog ZIP paketa i dva različita završena modela. „Pokreni replay” obrađuje fotografije na računaru. Prozor možeš zatvoriti i kasnije otvoriti rezultat u „Sačuvana poređenja”. Za prikaz slika potrebna je originalna zbirka. Rezultati se čuvaju u `.tools/training/replays/`.
+
+„Pusti” menja fotografiju svake sekunde. Filter za razlike poredi klase i broj pojavljivanja u kadru. Oznake i podela skupa odgovaraju izvozu desnog modela. „Van izvoza” izdvaja fotografije koje taj izvoz nije sadržao. Za pojedinačnu ispravku klikni „Otvori kadar za označavanje”. Replay ne menja oznake automatski.
+
+Računar izvršava mobilne ONNX modele sa pragom od 40% na sačuvanim slikama. Naknadna provera boja semafora i obrada toka kamere na telefonu nisu uključene. Za zaseban lokalni HTML pregled poslednje dve povezane verzije možeš koristiti i `tool\replay.cmd 2` za paket 2.
+
 ### Trening, verzije i Android
+
+„Maks. epoha” je gornja granica. Ultralytics podrazumevano zaustavlja trening posle 20 uzastopnih epoha bez poboljšanja validacionog mAP50–95 od prvog pozitivnog rezultata. Vrednost 0 isključuje automatsko zaustavljanje. U istoriji proveri najbolju epohu i broj epoha bez napretka. Rani završetak nastavlja na proveru i izvoz najboljih težina, dok „Prekini trening” otkazuje posao.
 
 Na ovom računaru je radno okruženje pripremljeno. Na novom Windows računaru instaliraj Node.js i uv, pokreni `tool/setup-trainer.cmd`, a zatim `tool/lab.cmd`. Instalacija preuzima Python 3.12, PyTorch, Ultralytics i početni YOLO11n. Uz prepoznatu NVIDIA instalaciju preuzima se CUDA varijanta PyTorcha. Za sam trening računar koristi GPU kada je dostupan ili CPU. Instalacija i preuzimanje težina zahtevaju internet. Slike i oznake obrađuju se lokalno.
 

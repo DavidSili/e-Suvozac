@@ -134,12 +134,22 @@ function createTraining({sessions,models,detect,base=path.join(tools,'training')
   const file=(kind,id,ext='.json')=>path.join(base,kind,id+ext)
   const frames=new Map(),archives=path.join(base,'archives.json')
   const imported=fs.existsSync(archives)?read(archives):{}
+  // Keep import order even if a later ZIP has an earlier date in its name.
+  const batches=new Map(Object.keys(imported).map((name,i)=>[name,i+1]))
+  function batchFor(name){
+    if(!batches.has(name)){
+      batches.set(name,batches.size+1)
+      imported[name]=null
+      write(archives,imported)
+    }
+    return batches.get(name)
+  }
   const state={running:false,progress:'',errors:[],total:0,pending:0}
   const version=models.map(m=>m[1]).join('-')
   function register(frame){
     const review=file('reviews',frame.key)
     const draft=fs.existsSync(review)?read(review):{items:proposals(frame.hits||[]),revision:0,complete:false}
-    frames.set(frame.key,{...frame,...draft})
+    frames.set(frame.key,{...frame,...draft,batch:batchFor(frame.archive)})
   }
   for(const name of fs.readdirSync(path.join(base,'frames')).sort()){
     if(/^[a-f0-9]{64}\.json$/.test(name))register(read(path.join(base,'frames',name)))

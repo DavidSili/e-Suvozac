@@ -124,14 +124,14 @@ function updateList(){
   const rows=queue.slice(start,start+60).map(f=>{
     const b=button('',()=>openFrame(f))
     const label=document.createElement('b')
-    label.textContent='#'+f.number
+    label.textContent=frameLabel(f)
     const time=document.createElement('small')
     time.textContent=date(f.time).split(' ').pop()
     const status=document.createElement('span')
     status.textContent=f.complete?'✓':f.revision?'✎':f.detected?'AI':'–'
     status.className=f.complete?'done':'wait'
     b.append(label,time,status)
-    b.title=date(f.time)+' · '+f.id
+    b.title=f.archive+' · '+date(f.time)+' · '+f.id
     b.classList.toggle('active',frame===f)
     return b
   })
@@ -141,9 +141,15 @@ function updateList(){
   if(idx>=0)$('frames').scrollTop=rows[idx-start].offsetTop-rows[0].offsetTop-$('frames').clientHeight/2
   $('prev').disabled=idx<=0;$('next').disabled=idx<0||idx===queue.length-1
 }
+function frameLabel(f){return '#'+f.batch+' - '+f.number}
+function matchesFrame(f,q){
+  if(!q||q===f.id)return true
+  const code=q.trim().replace(/^#/,'').replaceAll(/\s/g,'')
+  return code===String(f.number)||code===f.batch+'-'+f.number
+}
 function filter(keep){
   const group=$('route').value,mode=$('filter').value,q=$('number').value.trim().replace(/^#/,'')
-  queue=frames.filter(f=>(!group||f.group===group)&&(!q||String(f.number)===q||f.id===q)&&
+  queue=frames.filter(f=>(!group||f.group===group)&&matchesFrame(f,q)&&
     ({pending:!f.complete,detected:f.detected,empty:!f.detected,done:f.complete,order:true,all:true})[mode])
   if(mode==='all'||mode==='pending')queue.sort((a,b)=>Number(b.detected)-Number(a.detected))
   const match=queue.find(f=>f.key===keep)
@@ -159,7 +165,7 @@ async function openFrame(f){
   photo?.close();photo=null
   $('empty').hidden=false
   txt('empty',f?'Učitavam sliku…':'Nema kadrova za ovaj izbor.')
-  txt('title',f?'Kadar #'+f.number:'Pregled')
+  txt('title',f?'Kadar '+frameLabel(f):'Pregled')
   txt('meta',f?date(f.time)+' · '+f.width+' × '+f.height+' · '+(f.reason==='interval'?'Interval':f.reason==='detection'?'Detekcija':f.source):'')
   txt('notice','')
   updateList();render()
@@ -183,8 +189,8 @@ async function refresh(){
   $('route').replaceChildren(new Option('Sve vožnje',''),...[...groups].map(([key,count])=>new Option(
     (key.startsWith('route-')?date(key.slice(6)):'Ostalo · '+key.slice(6))+' ('+count+')',key)))
   if(groups.has(old))$('route').value=old
-  const number=Number(new URLSearchParams(location.search).get('kadar'))
-  filter(frame?.key||frames.find(f=>f.number===number)?.key||localStorage.getItem('training-current'))
+  const number=new URLSearchParams(location.search).get('kadar')
+  filter(frame?.key||(number&&frames.find(f=>matchesFrame(f,number))?.key)||localStorage.getItem('training-current'))
 }
 function step(n){
   const f=queue[queue.indexOf(frame)+n]

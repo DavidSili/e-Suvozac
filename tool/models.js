@@ -13,7 +13,7 @@
       (d.ready?'':' · Nedostaju oznake za trening ili validaciju, ili se katalog promenio. Napravi novi izvoz.'))
     $('train').disabled=busy||!!active||!list.installed||!d?.ready
     $('stopTrain').hidden=!active
-    for(const node of [dataset,parent,$('epochs'),$('batch')])node.disabled=busy||!!active
+    for(const node of [dataset,parent,$('epochs'),$('batch'),$('patience')])node.disabled=busy||!!active
   }
   function table(entries){
     const result=document.createElement('table')
@@ -55,6 +55,9 @@
       div.append(table([['Prethodna',v.previous],['Nova',v.current]]))
     }
     if(v.history?.length){
+      const best=v.bestEpoch||v.history.reduce((a,b)=>b.map>a.map?b:a).epoch
+      line('p',(v.earlyStopped?'Rano zaustavljeno · ':'')+'Najbolja validacija u epohi '+best+
+        (v.patience?' · Bez poboljšanja '+v.stale+' / '+v.patience:' · Rano zaustavljanje isključeno'))
       const details=line('details','')
       details.id='epochs-'+v.id
       details.open=!!$(details.id)?.open
@@ -97,11 +100,11 @@
   dataset.onchange=updateForm
   $('jobs').onclick=()=>{message('');modal('models');refresh(true)}
   $('train').onclick=async()=>{
-    if(busy||active||!$('epochs').reportValidity())return
+    if(busy||active||!$('epochs').reportValidity()||!$('patience').reportValidity())return
     busy=true;updateForm();message('')
     try{
       await api('jobs/start',{source:dataset.value,parent:parent.value||null,
-        epochs:+$('epochs').value,batch:+$('batch').value})
+        epochs:+$('epochs').value,batch:+$('batch').value,patience:+$('patience').value})
     }catch(e){message(e)}
     finally{busy=false;await refresh()}
   }

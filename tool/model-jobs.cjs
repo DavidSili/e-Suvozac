@@ -30,7 +30,7 @@ function modelJobs(base){
     return ids(runs).flatMap(id=>{
       const dir=path.join(runs,id),config=path.join(dir,'job.json'),progress=path.join(dir,'progress.json')
       if(!exists(config))return []
-      const {epochs,batch,source,parent,started}=read(config)
+      const {epochs,batch,source,parent,started,patience=0}=read(config)
       const state=exists(progress)?read(progress):{stage:'Pokretanje',epoch:0}
       if(!state.status){
         try{
@@ -42,11 +42,12 @@ function modelJobs(base){
           state.error='Proces više nije aktivan. Proveri train.log u fascikli verzije.'
         }
       }
-      return [{id,epochs,batch,source,parent,started,...state}]
+      return [{id,epochs,batch,source,parent,started,patience,...state}]
     })
   }
   function start(options){
-    const {source,parent,epochs,batch}=options
+    const {source,parent,epochs,batch,patience=20}=options
+    if(!Number.isInteger(patience)||patience<0||patience>300)throw Error('Broj epoha za rano zaustavljanje mora biti od 0 do 300.')
     if(!Number.isInteger(epochs)||epochs<1||epochs>300||![1,2,4,8,16].includes(batch))throw Error('Proveri broj epoha i veličinu grupe.')
     const history=versions()
     if(history.some(v=>v.status==='running'))throw Error('Trening je već u toku.')
@@ -59,7 +60,7 @@ function modelJobs(base){
     const started=new Date().toISOString(),id=started.replace(/[:.]/g,'-')
     const dir=path.join(runs,id)
     fs.mkdirSync(dir)
-    const config={started,source,parent,epochs,batch,weights:parentWeights||seed,parentWeights,dataset:path.join(exports,source)}
+    const config={started,source,parent,epochs,batch,patience,weights:parentWeights||seed,parentWeights,dataset:path.join(exports,source)}
     fs.writeFileSync(path.join(dir,'job.json'),JSON.stringify(config))
     const fd=fs.openSync(path.join(dir,'train.log'),'a')
     try{

@@ -19,7 +19,9 @@ progress{width:100%;height:7px;accent-color:#018d7d}
 #frames button,#objects button{width:100%;display:flex;align-items:center;text-align:left;gap:9px;margin-bottom:5px;padding:9px}
 #frames button{justify-content:space-between}
 #frames button:not(.active),#objects button:not(.active){border-color:#edf2f4}
-#frames b{font-variant-numeric:tabular-nums}
+#frames b{font-variant-numeric:tabular-nums;white-space:nowrap}
+#frames small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#frames span{flex-shrink:0}
 .done{color:#007e70}.wait{color:#965500}.rejected{text-decoration:line-through;opacity:.65}
 section{background:#142837;color:white}
 section nav,footer{padding:10px 12px;flex-wrap:wrap}
@@ -48,6 +50,12 @@ svg{width:44px;height:44px;flex-shrink:0}#objects svg{width:32px;height:32px}
 @media(max-width:820px){header{flex-wrap:wrap}main{display:flex;flex-direction:column;height:auto}.queue{max-height:245px}section{height:65vh}#frames,#objects{min-height:100px}#frames:empty,#objects:empty{min-height:0}}
 [hidden]{display:none!important}
 #models{width:940px}
+#replayPanel{width:1150px}
+#replayOptions .jobOptions{grid-template-columns:repeat(auto-fit,minmax(230px,1fr))}
+#replayHistory button{display:block;text-align:left;width:100%;margin:6px 0}
+#replayView{display:block;width:100%;height:74vh;border:0;border-radius:12px}
+#patience{width:85px}
+@media(max-width:1050px){header{flex-wrap:wrap}main{height:calc(100dvh - 120px)}}
 .jobOptions{display:grid;grid-template-columns:2fr 2fr 1fr 1fr;gap:10px;margin-top:16px}
 .jobOptions label{min-width:0}
 .jobOptions select,.jobOptions input{display:block;width:100%;margin-top:4px}

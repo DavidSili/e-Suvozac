@@ -6,7 +6,7 @@
 <link rel="icon" href="volan.svg">
 <link rel="stylesheet" href="training.css">
 <header><img src="volan.svg" width="34" alt=""><b>e-Suvozač</b><a href="/">Laboratorija</a><strong>Priprema za trening</strong>
-<button id="help">Prečice</button><button id="stats">Statistika</button><button id="export">Izvezi za YOLO</button><button id="jobs" class="primary">Trening i modeli</button></header>
+<button id="help">Prečice</button><button id="stats">Statistika</button><button id="export">Izvezi za YOLO</button><button id="replay">Replay vožnje</button><button id="jobs" class="primary">Trening i modeli</button></header>
 <main>
 <aside class="queue">
 <h2>Kolekcija</h2><div id="progress"></div><progress id="bar" max="1" value="0"></progress>
@@ -15,7 +15,7 @@
 <select id="filter" aria-label="Prikaz kadrova">
 <option value="all">Prvo sa detekcijama</option><option value="pending">Nezavršeni</option><option value="detected">Sa detekcijama</option><option value="empty">Bez detekcija</option><option value="done">Završeni</option><option value="order">Hronološki</option>
 </select>
-<input id="number" type="search" placeholder="Broj kadra ili ID" aria-label="Pretraga kadra">
+<input id="number" type="search" placeholder="#2 - 19, broj ili ID" aria-label="Paket i broj kadra, broj kadra ili ID">
 <div id="queueInfo"></div><div id="frames"></div>
 </aside>
 <section>
@@ -48,9 +48,11 @@
 <div class="jobOptions">
 <label>Skup podataka<select id="dataset"></select></label>
 <label>Početna verzija<select id="parentModel"></select></label>
-<label>Epohe<input id="epochs" type="number" min="1" max="300" value="30"></label>
+<label>Maks. epoha<input id="epochs" type="number" min="1" max="300" value="30" required></label>
 <label>Grupa<select id="batch"><option>1</option><option>2</option><option selected>4</option><option>8</option><option>16</option></select></label>
 </div>
+<p><label>Rano zaustavljanje posle <input id="patience" type="number" min="0" max="300" value="20" required> epoha bez poboljšanja</label></p>
+<small>Prati se validacioni mAP50–95. Nula isključuje rano zaustavljanje. Dok je rezultat stalno nula, model dobija vreme da počne da uči. Za telefon se izvozi najbolja verzija.</small>
 <p id="datasetInfo"></p>
 <button id="train" class="primary" disabled>Pokreni trening</button>
 <button id="stopTrain" hidden>Prekini trening</button>
@@ -58,5 +60,21 @@
 <div id="versions"></div>
 <small>Za telefon preuzmi .esmodel, prenesi ga na Android i otvori Podešavanja → Proba čitanja znakova → Uvezi moj model. Za povratak izaberi raniju verziju na telefonu.</small>
 </div></dialog>
-<script src="catalog.js"></script><script src="training.js"></script><script src="models.js"></script>
+<dialog id="replayPanel"><div class="inside">
+<nav><h2>Replay vožnje</h2><button id="backReplay" hidden>Izbor i istorija</button><button class="dismiss" aria-label="Zatvori">✕</button></nav>
+<div id="replayOptions">
+<div class="jobOptions">
+<label>ZIP paket<select id="replayBatch"></select></label>
+<label>Model levo<select id="replayOld"></select></label>
+<label>Model desno<select id="replayNew"></select></label>
+</div>
+<p>Oba modela analiziraju iste fotografije lokalno. Podela na trening, validaciju i test prati izvoz desnog modela. Tvoje oznake ostaju nepromenjene.</p>
+<button id="startReplay" class="primary" disabled>Pokreni replay</button>
+<button id="stopReplay" hidden>Prekini replay</button>
+<p id="replayStatus" role="status"></p><progress id="replayProgress" hidden></progress>
+<h3>Sačuvana poređenja</h3><div id="replayHistory"></div>
+</div>
+<iframe id="replayView" title="Poređenje modela" hidden></iframe>
+</div></dialog>
+<script src="catalog.js"></script><script src="training.js"></script><script src="models.js"></script><script src="replay.js"></script>
 </html>
