@@ -69,7 +69,12 @@ void main() {
       row(70, 385),
       row(75, 410),
       row(76, 435),
-    ], const Size(455, 100));
+      row(77, 460),
+      row(78, 485),
+      row(79, 510),
+      row(80, 535),
+      row(81, 560),
+    ], const Size(580, 100));
     expect(
       [...found, ...arrows].map((f) => f.code),
       containsAll([
@@ -87,12 +92,17 @@ void main() {
         'RED_SIGNAL_LEFT',
         'GREEN_SIGNAL_STRAIGHT',
         'RED_YELLOW_SIGNAL_RIGHT',
+        'TAXI_STOP',
+        'ONE_WAY_LEFT',
+        'ONE_WAY_RIGHT',
+        'CYCLE_PATH_END',
+        'CYCLISTS',
       ]),
     );
     expect(found.length, 12);
-    expect(arrows.length, 3);
+    expect(arrows.length, 8);
     expect(found.map((f) => f.attributes['kmh']), containsAll([10, 30]));
-    expect(localClasses.length, 76);
+    expect(localClasses.length, 81);
   });
   test('Prethodna lokalna verzija se može ponovo izabrati', () async {
     final id = 'local_${'a' * 64}';

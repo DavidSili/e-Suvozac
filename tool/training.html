@@ -13,7 +13,7 @@
 <button id="scan">↻ Uvezi ZIP iz /temp/</button><small id="importInfo"></small>
 <select id="route" aria-label="Vožnja"><option value="">Sve vožnje</option></select>
 <select id="filter" aria-label="Prikaz kadrova">
-<option value="all">Prvo sa detekcijama</option><option value="pending">Nezavršeni</option><option value="detected">Sa detekcijama</option><option value="empty">Bez detekcija</option><option value="done">Završeni</option><option value="order">Hronološki</option>
+<option value="all">Prvo sa detekcijama</option><option value="drafts">Svi nacrti</option><option value="pending">Nezavršeni</option><option value="detected">Sa detekcijama</option><option value="empty">Bez detekcija</option><option value="done">Završeni</option><option value="order">Hronološki</option>
 </select>
 <input id="number" type="search" placeholder="#2 - 19, broj ili ID" aria-label="Paket i broj kadra, broj kadra ili ID">
 <div id="queueInfo"></div><div id="frames"></div>
@@ -36,6 +36,10 @@
 <div class="pair"><button id="draw">＋ Okvir</button><button id="undo">↶ Poništi</button></div>
 <small>Prevuci preko znaka da dodaš okvir. Točkić zumira. Drži razmak i prevuci za pomeranje slike.</small>
 <div id="notice" role="status"></div>
+<div id="recovery" hidden>
+<button id="retrySave">Pokušaj ponovo</button>
+<button id="reloadSaved">Vrati sačuvano</button>
+</div>
 <div class="bottom"><button id="finish" class="primary wide">Završi i nastavi →</button>
 <small id="hint">Završi kadar tek kad su svi vidljivi znakovi označeni.</small></div>
 </aside></main>

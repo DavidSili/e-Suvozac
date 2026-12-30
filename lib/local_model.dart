@@ -80,6 +80,11 @@ const localClasses = <String>[
   'YELLOW_SIGNAL_RIGHT',
   'GREEN_SIGNAL_RIGHT',
   'RED_YELLOW_SIGNAL_RIGHT',
+  'TAXI_STOP',
+  'ONE_WAY_LEFT',
+  'ONE_WAY_RIGHT',
+  'CYCLE_PATH_END',
+  'CYCLISTS',
 ];
 
 final localIdPattern = RegExp(r'^local_[0-9a-f]{64}$');

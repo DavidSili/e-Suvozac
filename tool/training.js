@@ -36,8 +36,9 @@ function icon(c){
   const slash='<path d="M8 56L56 8" stroke="#20262a" stroke-width="5"/>'
   let svg
   switch(c.shape){
-    case 'cyclePath':
+    case 'cyclePath':case 'cyclePathEnd':
       svg=disk(blue)+'<g fill="none" stroke="white" stroke-width="2.3" stroke-linejoin="round" stroke-linecap="round"><circle cx="19" cy="38" r="8"/><circle cx="45" cy="38" r="8"/><path d="M19 38L26 26H40L31 38H19M31 38L24 21M20 21H27M45 38L38 18H44L46 20"/></g>'
+      if(c.shape==='cyclePathEnd')svg+='<path d="M13 51L51 13" stroke="'+red+'" stroke-width="5"/>'
       break
     case 'turnBan':
       svg=disk('white',red,6)+'<path transform="'+(c.text==='right'?'translate(64 0) scale(-1 1)':'translate(0 0)')+'" d="M34 50V27H28V34L14 23L28 12V19H42V50Z"/>'+
@@ -52,7 +53,16 @@ function icon(c){
     case 'blue':svg=rect(blue)+text(c.text,36,'white',45);break
     case 'disc':svg=disk(blue)+text(c.text,c.text.length>1?22:38,'white',44);break
     case 'bump':svg=rect(blue)+'<path d="M32 9L57 51H7Z" fill="white"/><path d="M14 47Q32 23 50 47Z"/>';break
-    case 'triangle':svg='<path d="M32 5L60 56H4Z" stroke-linejoin="round" fill="white" stroke="'+red+'" stroke-width="6"/>'+text(c.text,24,'black',46);break
+    case 'taxiStop':svg=rect(blue)+text('TAXI',20,'white',39);break
+    case 'oneWay':svg=rect(blue,19,26)+'<path fill="white" transform="rotate('+(c.text==='left'?180:0)+' 32 32)" d="M8 28H40V22L56 32L40 42V36H8Z"/>';break
+    case 'cyclists':case 'roadWork':
+    case 'triangle':svg='<path d="M32 5L60 56H4Z" stroke-linejoin="round" fill="white" stroke="'+red+'" stroke-width="6"/>'
+      if(c.shape==='cyclists'){
+        svg+='<g fill="none" stroke="black" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"><circle cx="22" cy="43" r="6"/><circle cx="42" cy="43" r="6"/><path d="M22 43L28 33H38L31 43H22M31 43L27 29M25 29H30M42 43L36 28H33"/></g>'
+        break
+      }
+      svg+=
+      (c.shape==='roadWork'?'<circle cx="36" cy="24" r="3"/><path d="M34 28L26 33L24 41L18 49M26 34L32 40L33 49M33 29L35 35L39 36" stroke="black" fill="none" stroke-width="3.5" stroke-linejoin="round"/><path d="M22 29L45 44" stroke="black" stroke-width="2"/><path d="M36 50L42 42L46 43L51 50Z"/>':text(c.text,24,'black',46));break
     case 'school':case 'schoolEnd':svg=rect('#ffed66')+text('ZONA',13,'black',20)+text('ŠKOLE',13,'black',35)+text('⚑',19,'black',54)+(c.shape==='schoolEnd'?slash:'');break
     case 'parkingBan':case 'stoppingBan':svg=disk(blue,red,6)+'<path d="M13 13L51 51'+(c.shape==='stoppingBan'?'M13 51L51 13':'')+'" stroke="red" stroke-width="6"/>';break
     case 'end':case 'endAll':svg=disk('white','#555',3)+(c.shape==='end'?text('50',24,'#888'):'')+slash;break
@@ -83,7 +93,7 @@ function renderCatalog(){
     const b=button(group||'Sve',()=>{category=group;renderCatalog()})
     b.classList.toggle('active',category===group);return b
   }))
-  const items=catalog.filter(c=>(!category||c.group===category)&&norm(c.title+' '+c.id).includes(term))
+  const items=catalog.filter(c=>(!category||c.group===category)&&norm(c.title+' '+c.id+(c.group==='Opasnost'?' upozorenje':'')).includes(term))
   $('catalog').replaceChildren(...items.map(c=>{
     const b=button(c.title,()=>{
       if(!current())return
@@ -147,10 +157,15 @@ function matchesFrame(f,q){
   const code=q.trim().replace(/^#/,'').replaceAll(/\s/g,'')
   return code===String(f.number)||code===f.batch+'-'+f.number
 }
+const reviewKeys=new Set(new URLSearchParams(location.hash.slice(1)).get('nacrti')?.split(',').filter(k=>/^[a-f0-9]{64}$/.test(k)))
+if(reviewKeys.size){
+  $('filter').add(new Option('Nacrti iz pregleda','review'))
+  $('filter').value='review'
+}
 function filter(keep){
   const group=$('route').value,mode=$('filter').value,q=$('number').value.trim().replace(/^#/,'')
   queue=frames.filter(f=>(!group||f.group===group)&&matchesFrame(f,q)&&
-    ({pending:!f.complete,detected:f.detected,empty:!f.detected,done:f.complete,order:true,all:true})[mode])
+    ({drafts:f.revision>0&&!f.complete,review:reviewKeys.has(f.key)&&f.revision>0&&!f.complete,pending:!f.complete,detected:f.detected,empty:!f.detected,done:f.complete,order:true,all:true})[mode])
   if(mode==='all'||mode==='pending')queue.sort((a,b)=>Number(b.detected)-Number(a.detected))
   const match=queue.find(f=>f.key===keep)
   const first=queue.find(f=>!f.complete)||queue[0]
@@ -216,18 +231,37 @@ $('scan').onclick=async()=>{
   try{await api('scan',{});wasRunning=true;await poll()}catch(e){error(e)}
 }
 
-function persist(){
-  const target=frame,data=clone({items:frame.items,complete:frame.complete})
+const unsaved=new Set()
+function persist(target=frame){
+  const data=clone({items:target.items,complete:target.complete})
   saving++;txt('saveState','Čuvam…')
   saveQueue=saveQueue.then(async()=>{
-    if(failed)return
+    if(failed){unsaved.add(target);return}
     const saved=await api('save/'+target.key,{...data,revision:target.revision})
     target.revision=saved.revision
-  }).catch(e=>{failed=true;error(e)}).finally(()=>{
+    unsaved.delete(target)
+  }).catch(e=>{
+    failed=true;unsaved.add(target)
+    txt('notice',frameLabel(target)+' · Čuvanje nije uspelo. '+e.message)
+  }).finally(()=>{
     saving--
+    if(!saving)$('recovery').hidden=!failed
     if(!saving){txt('saveState',failed?'Nije sačuvano':'✓ Sačuvano');updateList()}
   })
   return saveQueue
+}
+$('retrySave').onclick=async()=>{
+  if(saving||!failed)return
+  failed=false;$('recovery').hidden=true;txt('notice','')
+  const finished=frame?.complete&&unsaved.has(frame)
+  for(const target of unsaved)persist(target)
+  await saveQueue
+  if(!failed&&finished)advance()
+}
+$('reloadSaved').onclick=()=>{
+  if(!saving&&confirm('Odbaci nesačuvane izmene na '+unsaved.size+' kadrova i učitaj sačuvane oznake?')){
+    failed=false;location.reload()
+  }
 }
 window.onbeforeunload=e=>{if(saving||failed){e.preventDefault();e.returnValue=''}}
 function snapshot(){return clone({items:frame.items,complete:frame.complete,selected})}
@@ -271,11 +305,14 @@ $('finish').onclick=async()=>{
   const pending=frame.items.findIndex(i=>i.status==='pending')
   if(pending>=0){selected=pending;render();txt('notice','Potvrdi, ispravi ili odbaci sve žute okvire.');return}
   const id=generation
-  const before=queue.indexOf(frame)
   await edit(()=>{frame.complete=true})
   if(id!==generation||failed||!frame.complete)return
+  advance()
+}
+function advance(){
+  const before=queue.indexOf(frame)
   const next=queue.slice(before+1).find(f=>!f.complete)||queue.find(f=>!f.complete)
-  if($('filter').value==='pending')filter(next?.key)
+  if(['pending','drafts','review'].includes($('filter').value))filter(next?.key)
   else if(next)openFrame(next)
   else txt('notice','Svi prikazani kadrovi su završeni.')
 }

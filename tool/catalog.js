@@ -29,7 +29,7 @@ const catalog=[
   ['KEEP_LEFT','Obilaženje sleva','Smer','disc','↙'],
   ['EITHER_SIDE','Obilaženje sa obe strane','Smer','disc','↙↘'],
   ['DANGER','Opasnost na putu','Opasnost','triangle','!'],
-  ['ROAD_WORK','Radovi na putu','Opasnost','triangle','⚒'],
+  ['ROAD_WORK','Radovi na putu','Opasnost','roadWork'],
   ['RIGHT_CURVE','Krivina udesno','Opasnost','triangle','↱'],
   ['LEFT_CURVE','Krivina ulevo','Opasnost','triangle','↰'],
   ['SHARP_RIGHT','Oštra krivina udesno','Opasnost','triangle','↪'],
@@ -65,6 +65,11 @@ const catalog=[
   ['YELLOW_SIGNAL_RIGHT','Strelica desno · žuto','Semafori','directionSignal','0:1'],
   ['GREEN_SIGNAL_RIGHT','Strelica desno · zeleno','Semafori','directionSignal','0:2'],
   ['RED_YELLOW_SIGNAL_RIGHT','Strelica desno · crveno i žuto','Semafori','directionSignal','0:01'],
+  ['TAXI_STOP','Taksi stajalište (TAXI)','Obaveštenja','taxiStop'],
+  ['ONE_WAY_LEFT','Jednosmerna ulica ulevo','Obaveštenja','oneWay','left'],
+  ['ONE_WAY_RIGHT','Jednosmerna ulica udesno','Obaveštenja','oneWay','right'],
+  ['CYCLE_PATH_END','Kraj biciklističke staze','Obaveze','cyclePathEnd'],
+  ['CYCLISTS','Biciklisti na putu','Opasnost','cyclists'],
 ].map(([id,title,group,shape,text],index)=>({id,title,group,shape,text,index}))
 const classes=new Map(catalog.map(c=>[c.id,c]))
 if(typeof module!=='undefined')module.exports={catalog,classes}

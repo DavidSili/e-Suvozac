@@ -4,7 +4,7 @@ const path=require('node:path')
 const {spawn}=require('node:child_process')
 const execFile=require('node:util').promisify(require('node:child_process').execFile)
 const {createHash}=require('node:crypto')
-const {catalog}=require('./catalog.js')
+const currentCatalog=require('./current-catalog.cjs')
 const tools=path.resolve(__dirname,'../.tools')
 const python=path.join(tools,'trainer','Scripts','python.exe')
 const seed=path.join(tools,'yolo11n.pt')
@@ -18,6 +18,7 @@ function modelJobs(base){
   const runs=path.join(base,'runs'),exports=path.join(base,'exports')
   for(const folder of [runs,exports])fs.mkdirSync(folder,{recursive:true})
   function datasets(){
+    const {catalog}=currentCatalog()
     return ids(exports).flatMap(id=>{
       const file=path.join(exports,id,'manifest.json')
       if(!exists(file))return []

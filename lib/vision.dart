@@ -322,9 +322,12 @@ const _classes = [
 ];
 const signLabels = {
   'BUS_STOP': 'Autobusko stajalište',
+  'TAXI_STOP': 'Taksi stajalište',
   'NO_LEFT_TURN': 'Zabranjeno skretanje levo',
   'NO_RIGHT_TURN': 'Zabranjeno skretanje desno',
   'CYCLE_PATH': 'Biciklistička staza',
+  'CYCLE_PATH_END': 'Kraj biciklističke staze',
+  'CYCLISTS': 'Biciklisti na putu',
   'RED_YELLOW_SIGNAL': 'Crveno i žuto svetlo',
   'GREEN_ARROW_RIGHT': 'Uslovno desno · zelena strelica',
   'GREEN_ARROW_LEFT': 'Uslovno levo · zelena strelica',
@@ -355,6 +358,8 @@ const signLabels = {
   'BUMP': 'Veštačka izbočina na putu',
   'PARKING': 'Parkiralište',
   'ONE_WAY': 'Jednosmerna ulica',
+  'ONE_WAY_LEFT': 'Jednosmerna ulica ulevo',
+  'ONE_WAY_RIGHT': 'Jednosmerna ulica udesno',
   'ROUNDABOUT': 'Kružni tok',
   'TURN_LEFT': 'Obavezan smer levo',
   'STRAIGHT': 'Obavezan smer pravo',

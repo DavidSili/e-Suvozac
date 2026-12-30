@@ -3,7 +3,7 @@ const fs=require('node:fs')
 const io=fs.promises
 const path=require('node:path')
 const {createHash,randomUUID}=require('node:crypto')
-const {catalog,classes}=require('./catalog.js')
+const currentCatalog=require('./current-catalog.cjs')
 const {overlaps,project}=require('./boxes.js')
 const tools=path.resolve(__dirname,'../.tools')
 const sharp=require(path.join(tools,'yolotest/node_modules/sharp'))
@@ -56,6 +56,7 @@ async function eachFrame(file,callback){
 }
 
 function proposals(hits){
+  const {classes}=currentCatalog()
   const items=[]
   for(const [model,list] of hits.entries()){
     for(const hit of list){
@@ -67,11 +68,13 @@ function proposals(hits){
   return items
 }
 function validate(frame,data){
+  const {classes}=currentCatalog()
   if(!Array.isArray(data.items)||data.items.length>250)throw Error('Neispravan broj oznaka.')
   const items=data.items.map(item=>{
     const {code,status,box}=item
+    if(code!=='UNKNOWN'&&!classes.has(code))throw Error('Nepoznata oznaka '+code+'. Proveri verziju kataloga.')
     if(!['pending','confirmed','rejected'].includes(status)||
-      (!classes.has(code)&&(code!=='UNKNOWN'||status==='confirmed'))||
+      (code==='UNKNOWN'&&status==='confirmed')||
       (data.complete&&status==='pending'))throw Error('Proveri sve predloge i odaberi vrstu znaka.')
     if(!Array.isArray(box)||box.length!==4||!box.every(Number.isFinite))throw Error('Neispravan okvir.')
     const [x,y,w,h]=box
@@ -98,6 +101,7 @@ function assignSplits(frames,splits){
 }
 
 async function exportSet(base,frames){
+  const {classes,catalog}=currentCatalog()
   const ready=frames.filter(f=>f.complete)
   if(!ready.length)throw Error('Prvo završi pregled bar jednog kadra.')
   const splitFile=path.join(base,'splits.json')

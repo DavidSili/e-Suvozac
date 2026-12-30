@@ -6,6 +6,16 @@ const {assignSplits,validate,proposals,exportSet}=require('./training.cjs')
 const {classes}=require('./catalog.js')
 
 const defaults={width:100,height:200,revision:0}
+test('Kadar #1 - 460 prihvata horizontalnu strelicu kao nacrt i završen kadar',()=>{
+  for(const code of ['ONE_WAY_LEFT','ONE_WAY_RIGHT','TAXI_STOP']){
+    const frame={width:720,height:1280,revision:1}
+    const items=[{code,status:'confirmed',box:[0,652,41,13]}]
+    const draft=validate(frame,{items,complete:false})
+    const saved=validate({...frame,...draft},{items:draft.items,complete:true})
+    assert.equal(saved.items[0].code,code)
+    assert.equal(saved.revision,3)
+  }
+})
 const sign={code:'HEIGHT_LIMIT',status:'confirmed',box:[20,40,40,60],value:'4,5 m'}
 test('Preklopljeni okviri oba modela daju jedan nepotvrđen predlog',()=>{
   const hit={label:'50',score:.55,box:sign.box}
