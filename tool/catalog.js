@@ -70,6 +70,15 @@ const catalog=[
   ['ONE_WAY_RIGHT','Jednosmerna ulica udesno','Obaveštenja','oneWay','right'],
   ['CYCLE_PATH_END','Kraj biciklističke staze','Obaveze','cyclePathEnd'],
   ['CYCLISTS','Biciklisti na putu','Opasnost','cyclists'],
+  ['FUEL_STATION','Benzinska pumpa','Obaveštenja','fuelStation'],
+  ['ROUNDABOUT_AHEAD','Blizina kružnog toka','Opasnost','roundaboutAhead'],
+  ['NO_TRUCK_BUS','Zabranjeno za teretna vozila i autobuse','Zabrane','truckBusBan'],
+  ['DEAD_END_LEFT','Slepa ulica levo','Obaveštenja','deadEnd','left'],
+  ['DEAD_END_RIGHT','Slepa ulica desno','Obaveštenja','deadEnd','right'],
+  ['DEAD_END','Slepa ulica','Obaveštenja','deadEnd','ahead'],
+  ['TOW_AWAY','Pauk – dopunska tabla za uklanjanje vozila','Obaveštenja','towAway'],
+  ['NO_MOTORCYCLE','Zabrana za motocikle (II-12)','Zabrane','motorcycleBan'],
+  ['NO_MOPED','Zabrana za mopede (II-13)','Zabrane','mopedBan'],
 ].map(([id,title,group,shape,text],index)=>({id,title,group,shape,text,index}))
 const classes=new Map(catalog.map(c=>[c.id,c]))
 if(typeof module!=='undefined')module.exports={catalog,classes}

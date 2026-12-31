@@ -19,6 +19,12 @@ if arial.exists():
     shutil.copyfile(arial, fonts / "Arial.ttf")
 config = json.loads((job / "job.json").read_text(encoding="utf8"))
 state = dict(stage="Pokretanje", epoch=0, pid=os.getpid(), history=[])
+resume = '--resume' in sys.argv
+if resume:
+    previous = json.loads((job / "progress.json").read_text(encoding="utf8"))
+    for key in ("epoch", "history", "latest", "bestEpoch", "stale"):
+        if key in previous:
+            state[key] = previous[key]
 
 
 def update(**values):
@@ -61,7 +67,20 @@ def epoch_end(trainer):
     update(epoch=epoch, latest=row, bestEpoch=best, stale=epoch-best)
 
 
+def dataset_names(manifest):
+    if not all(manifest["objects"].get(s, 0) > 0 for s in ("train", "val")):
+        raise ValueError("Potreban je označen skup za trening i validaciju.")
+    names = [c["id"] for c in manifest["catalog"]]
+    if not names or len(set(names)) != len(names) or any(
+            c["index"] != i for i, c in enumerate(manifest["catalog"])):
+        raise ValueError("Neispravan katalog klasa. Ponovi izvoz za YOLO.")
+    return names
+
+
 def run():
+    data = Path(config["dataset"])
+    manifest = json.loads((data / "manifest.json").read_text(encoding="utf8"))
+    names = dataset_names(manifest)
     update(stage="Učitavanje biblioteka")
     import numpy as np
     import torch
@@ -73,21 +92,23 @@ def run():
     device = 0 if torch.cuda.is_available() else "cpu"
     if device == "cpu":
         torch.set_num_threads(min(os.cpu_count() or 2, 6))
-    data = Path(config["dataset"])
-    manifest = json.loads((data / "manifest.json").read_text(encoding="utf8"))
-    names = [c["id"] for c in manifest["catalog"]]
-    if len(names) != 76 or not all(manifest["objects"][s] for s in ("train", "val")):
-        raise ValueError("Potreban je označen skup za trening i validaciju.")
     update(stage="Trening", device=torch.cuda.get_device_name(0) if device == 0 else "CPU")
     check()
-    model = YOLO(config["weights"])
+    model = YOLO(str(job / "fit" / "weights" / "last.pt") if resume else config["weights"])
+    if resume:
+        def restore(trainer):
+            if trainer.start_epoch != state["epoch"] or trainer.save_dir.resolve() != (job / "fit").resolve():
+                raise ValueError("Kontrolna tačka ne odgovara istoriji treninga.")
+            trainer.stopper.best_epoch = state.get("bestEpoch", 0)
+            trainer.stopper.best_fitness = trainer.best_fitness
+        model.add_callback("on_pretrain_routine_end", restore)
     model.add_callback("on_train_batch_end", check)
     model.add_callback("on_fit_epoch_end", epoch_end)
     common = dict(data=str(data / "data.yaml"), device=device, workers=0,
                   batch=config["batch"], imgsz=640, plots=False, verbose=False,
                   project=str(job), exist_ok=True)
     # Mirroring changes arrows, digits and the meaning of left/right signs.
-    model.train(**common, name="fit", epochs=config["epochs"], fliplr=0, flipud=0,
+    model.train(**common, name="fit", epochs=config["epochs"], resume=resume, fliplr=0, flipud=0,
                 amp=False, patience=config.get("patience", 20), seed=42, save=True, mosaic=0.0)
     check()
     best = job / "fit" / "weights" / "best.pt"
@@ -99,9 +120,11 @@ def run():
             continue
         check()
         candidate = YOLO(str(weights))
-        if key == "previous" and list(candidate.names.values()) in (names[:56], names[:57], names[:59], names[:60], names[:64]):
+        labels = list(candidate.names.values())
+        if key == "previous" and len(labels) < len(names) and labels == names[:len(labels)]:
+            del candidate
             continue  # Older models lack some classes needed for evaluation.
-        if list(candidate.names.values()) != names:
+        if labels != names:
             raise ValueError("Različit redosled klasa.")
         candidate.add_callback("on_val_batch_end", check)
         result = candidate.val(**common, name=key, split=split)

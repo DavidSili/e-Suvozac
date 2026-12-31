@@ -23,7 +23,7 @@ if(data.panel){
  $('editFrame').onclick=()=>{if(rows[i])parent.postMessage({editReplay:rows[i].key},location.origin==='null'?'*':location.origin)}
 }
 const total=k=>data.frames.reduce((n,f)=>n+f[k].length,0)
-$('info').textContent='Paket #'+data.batch+' · '+data.frames.length+' slika · Detekcije po kadrovima '+total('old')+' → '+total('new')
+$('info').textContent=(data.batch?'Paket #'+data.batch:'Svi paketi')+' · '+data.frames.length+' slika · Detekcije po kadrovima '+total('old')+' → '+total('new')
 const codes=list=>list.map(o=>o.code).sort().join()
 async function show(){
  const seq=++request
@@ -32,7 +32,7 @@ async function show(){
  if(blob){URL.revokeObjectURL(blob);blob=null}
  $('old').replaceChildren();$('new').replaceChildren()
  $('jump').selectedIndex=i
- $('title').textContent=f?(i+1)+' / '+rows.length+' · #'+data.batch+' - '+f.n+' · '+f.part:'Nema kadrova'
+ $('title').textContent=f?(i+1)+' / '+rows.length+' · #'+(f.batch||data.batch)+' - '+f.n+' · '+f.part:'Nema kadrova'
  $('truth').textContent=f&&f.part!=='unlabeled'?'Oznake u izvozu · '+(f.truth.map(o=>name(o.code)).join(', ')||'Bez oznaka'):''
  if(!f)return
  let url='../../.tools/training/images/'+f.key+f.ext
@@ -77,7 +77,7 @@ $('filter').onchange=()=>{
  stop();i=0
  const mode=$('filter').value
  rows=data.frames.filter(f=>mode==='all'||f.part===mode||mode==='diff'&&codes(f.old)!==codes(f.new)||mode==='only'&&!f.old.length&&f.new.length||mode==='lost'&&f.old.length&&!f.new.length||mode==='light'&&/SIGNAL|LIGHT|ARROW/.test(codes(f.old)+codes(f.new)))
- $('jump').replaceChildren(...rows.map(f=>new Option('#'+data.batch+' - '+f.n)))
+ $('jump').replaceChildren(...rows.map(f=>new Option('#'+(f.batch||data.batch)+' - '+f.n)))
  show()
 }
 $('prev').onclick=()=>step(-1);$('next').onclick=()=>step(1)

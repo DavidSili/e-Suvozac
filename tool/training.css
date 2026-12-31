@@ -50,6 +50,33 @@ svg{width:44px;height:44px;flex-shrink:0}#objects svg{width:32px;height:32px}
 @media(max-width:820px){header{flex-wrap:wrap}main{display:flex;flex-direction:column;height:auto}.queue{max-height:245px}section{height:65vh}#frames,#objects{min-height:100px}#frames:empty,#objects:empty{min-height:0}}
 [hidden]{display:none!important}
 #models{width:940px}
+.learning{margin:14px 0}
+.learning svg{width:100%;font:12px system-ui;fill:#506274}
+.learning figcaption,.statControls{display:flex;align-items:center;gap:8px 16px;flex-wrap:wrap}
+.learning figcaption{font-weight:600;font-size:13px}
+#statistics{width:1130px}
+.statControls{margin:12px 0}
+.statControls select{max-width:100%}
+#rare{width:80px}
+#statBody{max-height:49vh;overflow:auto}
+#statBody table{width:100%;font-variant-numeric:tabular-nums;border-spacing:0;text-align:right}
+#statBody th,#statBody td{padding:5px 9px;border-bottom:1px solid #e0e7ed}
+#statBody th{position:sticky;top:0;background:#eaf2f7;z-index:2}
+#statBody tr>:first-child{text-align:left;position:sticky;left:0;background:white;z-index:1}
+#statBody tr>th:first-child{background:#eaf2f7;z-index:3}
+#statBody button{display:flex;align-items:center;gap:8px;text-align:left;padding:5px 9px}
+#statBody svg{width:32px;height:32px;flex-shrink:0}
+#statBody progress{width:150px}
+#statBody .rare{background:#fff5de;color:#884005}
+#statBody .rare progress{accent-color:#c66f00}
+#statBody .confusion th:not(:first-child){writing-mode:vertical-rl;text-align:left;max-height:150px;font-size:12px}
+#statBody .confusion td{text-align:center;padding:3px}
+#statBody .confusion td:first-child{min-width:160px;text-align:left}
+#statBody .confusion button{margin:auto}
+#statBody .correct{background:#c9f5e5}
+#statBody .mistake{background:#ffdad0}
+#finding{background:#f5edfb;border-radius:8px;padding:8px;font-size:13px}
+#finding button{display:block;margin-top:6px;padding:5px}
 #replayPanel{width:1150px}
 #replayOptions .jobOptions{grid-template-columns:repeat(auto-fit,minmax(230px,1fr))}
 #replayHistory button{display:block;text-align:left;width:100%;margin:6px 0}

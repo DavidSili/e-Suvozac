@@ -15,6 +15,9 @@
 <select id="filter" aria-label="Prikaz kadrova">
 <option value="all">Prvo sa detekcijama</option><option value="drafts">Svi nacrti</option><option value="pending">Nezavršeni</option><option value="detected">Sa detekcijama</option><option value="empty">Bez detekcija</option><option value="done">Završeni</option><option value="order">Hronološki</option>
 </select>
+<select id="signFilter" aria-label="Filtriraj po znaku" title="Potvrđene oznake i predlozi, bez odbačenih">
+<option value="">Svi znakovi</option>
+</select>
 <input id="number" type="search" placeholder="#2 - 19, broj ili ID" aria-label="Paket i broj kadra, broj kadra ili ID">
 <div id="queueInfo"></div><div id="frames"></div>
 </aside>
@@ -26,6 +29,7 @@
 </section>
 <aside class="inspector">
 <h2>Oznake <span id="amount"></span></h2>
+<div id="finding" hidden></div>
 <div id="objects"></div>
 <div id="editor" hidden>
 <div id="cropFrame"><canvas id="crop" width="320" height="160"></canvas></div>
@@ -80,5 +84,34 @@
 </div>
 <iframe id="replayView" title="Poređenje modela" hidden></iframe>
 </div></dialog>
+<dialog id="statistics"><div class="inside">
+<nav><h2>Statistika i provera oznaka</h2><button class="dismiss" aria-label="Zatvori">✕</button></nav>
+<div id="statTabs" class="statControls">
+<button data-page="data">Zastupljenost</button><button data-page="audit">Provera oznaka</button>
+<button data-page="compare">Rezultati po znaku</button><button data-page="matrix">Matrica konfuzije</button>
+</div>
+<div id="dataOptions" class="statControls">
+<label>YOLO izvoz <select id="snapshot"></select></label>
+<label>Upozori ispod <input id="rare" type="number" min="1" max="10000" value="10"> oznaka</label>
+<label><input id="rareOnly" type="checkbox"> Samo retke</label>
+</div>
+<div id="analysisOptions" hidden>
+<div class="statControls">
+<label>Sačuvani replay <select id="analysisReplay"></select></label>
+<button id="compute" class="primary">Analiziraj sve pakete</button>
+<button id="cancelCompute" hidden>Prekini</button></div>
+<div class="statControls" id="modelPair">
+<label>Prethodni model <select id="baseline"></select></label>
+<label>Model za proveru <select id="candidate"></select></label></div>
+<small id="analysisProgress" role="status"></small>
+<div class="statControls">
+<label id="partLabel">Skup <select id="part"><option value="test">Test</option><option value="val">Validacija</option><option value="train">Trening</option><option value="all">Ceo izvoz</option></select></label>
+<label id="sideLabel">Model <select id="matrixSide"><option value="new">Desni</option><option value="old">Levi</option></select></label>
+<label id="issueLabel">Nalaz <select id="issueKind"><option value="">Svi nalazi</option><option value="duplicate">Duplikati</option><option value="overlap">Preklapanja</option><option value="class">Različite klase</option><option value="missing">Moguće propušteno</option><option value="location">Položaj okvira</option></select></label>
+<label id="scoreLabel">Pouzdanost od <select id="minScore"><option>40</option><option>50</option><option selected>60</option><option>70</option><option>80</option><option>90</option></select> %</label>
+</div></div>
+<p id="statInfo" role="status"></p><div id="statBody"></div>
+</div></dialog>
 <script src="catalog.js"></script><script src="training.js"></script><script src="models.js"></script><script src="replay.js"></script>
+<script src="analysis.js"></script><script src="statistics.js"></script>
 </html>

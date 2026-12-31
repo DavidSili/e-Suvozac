@@ -5,12 +5,13 @@ const txt=(id,value)=>$(id).textContent=value
 const date=s=>new Date(s).toLocaleString('sr-Latn')
 const clone=structuredClone
 let frames=[],queue=[],frame,photo,selected=-1,zoom=1,scale=1,offset=[0,0],drag,space=false,drawMode=false
+let finding=null
 let historyStack=[],generation=0,saveQueue=Promise.resolve(),saving=0,failed=false,category='',wasRunning=false
 const canvas=$('photo'),ctx=canvas.getContext('2d')
 const current=()=>frame?.items[selected]
 const clamp=(v,max)=>Math.min(max,Math.max(0,v))
-async function api(action,body){
-  const res=await fetch('/training/'+action,{method:body?'POST':'GET',headers:{'X-Lab':'training'},body:body?JSON.stringify(body):undefined})
+async function api(action,body,signal){
+  const res=await fetch('/training/'+action,{method:body?'POST':'GET',headers:{'X-Lab':'training'},body:body?JSON.stringify(body):undefined,signal})
   if(!res.ok)throw Error((await res.json()).error||'Greška laboratorije.')
   return action.startsWith('image/')?res.blob():res.json()
 }
@@ -36,6 +37,31 @@ function icon(c){
   const slash='<path d="M8 56L56 8" stroke="#20262a" stroke-width="5"/>'
   let svg
   switch(c.shape){
+    case 'truckBusBan':
+      svg=disk('white',red,7)+
+        '<path d="M18 17H36V27H18ZM37 20H42L46 24V27H37Z"/><path fill="white" d="M38 21H41L44 24H38Z"/>'+
+        '<rect x="16" y="34" width="32" height="10" rx="2"/><path d="M18 37H46" stroke="white" stroke-width="3" stroke-dasharray="4 1"/>'+
+        '<circle cx="24" cy="28" r="2.5"/><circle cx="41" cy="28" r="2.5"/><circle cx="23" cy="45" r="2.5"/><circle cx="41" cy="45" r="2.5"/>'
+      break
+    case 'motorcycleBan':case 'mopedBan':
+      svg=disk('white',red,7)+
+        '<g stroke="black" fill="none" stroke-width="3"><circle cx="19" cy="38" r="6"/><circle cx="45" cy="38" r="6"/><path d="M45 38L38 23H34M19 38H32"/></g>'
+      svg+=c.shape==='motorcycleBan'
+        ? '<path d="M13 27H26Q32 23 38 27L40 31L33 40H26L22 32H16Z"/><circle cx="43" cy="27" r="3"/>'
+        : '<path d="M14 29H27L30 36H34L39 26" fill="none" stroke="black" stroke-width="3"/><path d="M16 26H27V30H16Z"/>'
+      break
+    case 'towAway':
+      svg=rect('white',15,34)+
+        '<path d="M7 40V31L11 26H20V36H32V40Z"/><path fill="white" d="M10 32L13 28H17V32Z"/>'+
+        '<path d="M23 36L37 21H42" fill="none" stroke="black" stroke-width="3"/><path d="M41 21V31" stroke="black" stroke-width="2"/>'+
+        '<circle cx="14" cy="41" r="3"/><circle cx="27" cy="41" r="3"/>'+
+        '<g transform="rotate(15 46 36)"><path d="M34 39V34L39 33L42 28H51L55 33L58 34V39Z"/><path fill="white" d="M41 33L43 30H50L53 33Z"/><circle cx="39" cy="40" r="2.5"/><circle cx="53" cy="40" r="2.5"/></g>'
+      break
+    case 'deadEnd':
+      svg=rect(blue)+(c.text==='ahead'
+        ? '<path fill="white" d="M27 55V23H15V9H49V23H37V55Z"/><rect x="17" y="11" width="30" height="10" fill="'+red+'"/>'
+        : '<g transform="'+(c.text==='left'?'translate(64 0) scale(-1 1)':'translate(0 0)')+'"><path fill="white" d="M14 9H24V27H42V15H56V49H42V37H24V55H14Z"/><rect x="44" y="17" width="10" height="30" fill="'+red+'"/></g>')
+      break
     case 'cyclePath':case 'cyclePathEnd':
       svg=disk(blue)+'<g fill="none" stroke="white" stroke-width="2.3" stroke-linejoin="round" stroke-linecap="round"><circle cx="19" cy="38" r="8"/><circle cx="45" cy="38" r="8"/><path d="M19 38L26 26H40L31 38H19M31 38L24 21M20 21H27M45 38L38 18H44L46 20"/></g>'
       if(c.shape==='cyclePathEnd')svg+='<path d="M13 51L51 13" stroke="'+red+'" stroke-width="5"/>'
@@ -54,9 +80,18 @@ function icon(c){
     case 'disc':svg=disk(blue)+text(c.text,c.text.length>1?22:38,'white',44);break
     case 'bump':svg=rect(blue)+'<path d="M32 9L57 51H7Z" fill="white"/><path d="M14 47Q32 23 50 47Z"/>';break
     case 'taxiStop':svg=rect(blue)+text('TAXI',20,'white',39);break
+    case 'fuelStation':
+      svg='<rect x="9" y="2" width="46" height="60" rx="3" fill="'+blue+'"/><rect x="13" y="6" width="38" height="40" fill="white"/>'+
+        '<rect x="20" y="12" width="16" height="28" rx="2"/><rect x="23" y="15" width="10" height="8" fill="white"/>'+
+        '<path d="M18 40H38M35 26Q40 26 40 31V35C40 39 46 39 46 35V20L40 14" fill="none" stroke="black" stroke-width="3"/><path d="M42 17V24L46 26V20Z"/>'
+      break
     case 'oneWay':svg=rect(blue,19,26)+'<path fill="white" transform="rotate('+(c.text==='left'?180:0)+' 32 32)" d="M8 28H40V22L56 32L40 42V36H8Z"/>';break
-    case 'cyclists':case 'roadWork':
+    case 'roundaboutAhead':case 'cyclists':case 'roadWork':
     case 'triangle':svg='<path d="M32 5L60 56H4Z" stroke-linejoin="round" fill="white" stroke="'+red+'" stroke-width="6"/>'
+      if(c.shape==='roundaboutAhead'){
+        svg+=[0,120,240].map(angle=>'<g transform="rotate('+angle+' 32 39)"><path d="M42 40A10 10 0 0 0 34 29.2" fill="none" stroke="black" stroke-width="3.2"/><path d="M36 25L28 29L36 33Z"/></g>').join('')
+        break
+      }
       if(c.shape==='cyclists'){
         svg+='<g fill="none" stroke="black" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"><circle cx="22" cy="43" r="6"/><circle cx="42" cy="43" r="6"/><path d="M22 43L28 33H38L31 43H22M31 43L27 29M25 29H30M42 43L36 28H33"/></g>'
         break
@@ -93,7 +128,7 @@ function renderCatalog(){
     const b=button(group||'Sve',()=>{category=group;renderCatalog()})
     b.classList.toggle('active',category===group);return b
   }))
-  const items=catalog.filter(c=>(!category||c.group===category)&&norm(c.title+' '+c.id+(c.group==='Opasnost'?' upozorenje':'')).includes(term))
+  const items=catalog.filter(c=>(!category||c.group===category)&&norm(c.title+' '+c.id+(c.group==='Opasnost'?' upozorenje':'')+(c.id==='ROUNDABOUT_AHEAD'?' kružni tok':'')).includes(term))
   $('catalog').replaceChildren(...items.map(c=>{
     const b=button(c.title,()=>{
       if(!current())return
@@ -162,19 +197,48 @@ if(reviewKeys.size){
   $('filter').add(new Option('Nacrti iz pregleda','review'))
   $('filter').value='review'
 }
-function filter(keep){
+const signOptions=[...catalog,{id:'UNKNOWN',title:'Nepoznat znak'}]
+  .sort((a,b)=>a.title.localeCompare(b.title,'sr-Latn',{numeric:true}))
+const initialSign=new URLSearchParams(location.search).get('znak')
+for(const {id,title} of signOptions)$('signFilter').add(new Option(title,id,false,id===initialSign))
+function matchesSign(item,code){
+  return item.code===code&&item.status!=='rejected'
+}
+function filteredPool(){
   const group=$('route').value,mode=$('filter').value,q=$('number').value.trim().replace(/^#/,'')
-  queue=frames.filter(f=>(!group||f.group===group)&&matchesFrame(f,q)&&
+  return frames.filter(f=>(!group||f.group===group)&&matchesFrame(f,q)&&
     ({drafts:f.revision>0&&!f.complete,review:reviewKeys.has(f.key)&&f.revision>0&&!f.complete,pending:!f.complete,detected:f.detected,empty:!f.detected,done:f.complete,order:true,all:true})[mode])
+}
+function updateSignCounts(pool){
+  const select=$('signFilter'),counts=new Map()
+  for(const f of pool){
+    const codes=new Set(f.items.filter(item=>item.status!=='rejected').map(item=>item.code))
+    for(const id of codes)counts.set(id,(counts.get(id)||0)+1)
+  }
+  signOptions.forEach(({id,title},i)=>{
+    select.options[i+1].text=title+' ('+(counts.get(id)||0)+')'
+  })
+}
+function rebuildQueue(){
+  const pool=filteredPool(),code=$('signFilter').value,mode=$('filter').value
+  updateSignCounts(pool)
+  queue=code?pool.filter(f=>f.items.some(item=>matchesSign(item,code))):pool
   if(mode==='all'||mode==='pending')queue.sort((a,b)=>Number(b.detected)-Number(a.detected))
+}
+function filter(keep){
+  rebuildQueue()
   const match=queue.find(f=>f.key===keep)
-  const first=queue.find(f=>!f.complete)||queue[0]
+  const first=$('signFilter').value?queue[0]:queue.find(f=>!f.complete)||queue[0]
   openFrame(match||first)
 }
 async function openFrame(f){
   if(failed)return
+  if(frame&&f!==frame&&$('signFilter').value&&queue.includes(frame))rebuildQueue()
   const id=++generation
-  drag=null;frame=f;selected=f?.items.findIndex(i=>i.status==='pending')??-1
+  drag=null;frame=f
+  if(!f||finding?.key!==f.key){finding=null;$('finding').hidden=true}
+  const code=$('signFilter').value
+  selected=f?.items.findIndex(i=>code?matchesSign(i,code):i.status==='pending')??-1
   if(selected===-1&&f?.items.length)selected=0
   historyStack=[];drawMode=false;zoom=1;offset=[0,0]
   photo?.close();photo=null
@@ -190,6 +254,7 @@ async function openFrame(f){
     const bitmap=await createImageBitmap(await api('image/'+f.key))
     if(id!==generation){bitmap.close();return}
     photo=bitmap;$('empty').hidden=true;render()
+    finding?.onPhoto?.()
   }catch(e){if(id===generation)error(e)}
 }
 async function refresh(){
@@ -212,7 +277,7 @@ function step(n){
   if(f)openFrame(f)
 }
 $('prev').onclick=()=>step(-1);$('next').onclick=()=>step(1)
-for(const id of ['route','filter','number'])$(id).oninput=()=>filter()
+for(const id of ['route','filter','signFilter','number'])$(id).oninput=()=>filter()
 async function poll(){
   try{
     const s=await api('status')
@@ -246,7 +311,7 @@ function persist(target=frame){
   }).finally(()=>{
     saving--
     if(!saving)$('recovery').hidden=!failed
-    if(!saving){txt('saveState',failed?'Nije sačuvano':'✓ Sačuvano');updateList()}
+    if(!saving){txt('saveState',failed?'Nije sačuvano':'✓ Sačuvano');updateSignCounts(filteredPool());updateList()}
   })
   return saveQueue
 }
@@ -311,6 +376,17 @@ $('finish').onclick=async()=>{
 }
 function advance(){
   const before=queue.indexOf(frame)
+  if($('signFilter').value){
+    const next=queue[before+1]
+    rebuildQueue()
+    if(next&&queue.includes(next))openFrame(next)
+    else{
+      if(queue.includes(frame))updateList()
+      else openFrame(queue.at(-1))
+      txt('notice','Pregled izabranog znaka je završen.')
+    }
+    return
+  }
   const next=queue.slice(before+1).find(f=>!f.complete)||queue.find(f=>!f.complete)
   if(['pending','drafts','review'].includes($('filter').value))filter(next?.key)
   else if(next)openFrame(next)
@@ -339,7 +415,7 @@ function render(){
   $('finish').disabled=!photo
   txt('finish',items.some(o=>o.status!=='rejected')?'Završi i nastavi →':'Bez znakova · završi →')
   if(item){
-    $('value').hidden=!['HEIGHT_LIMIT','OTHER','SUPPLEMENT','NO_TRUCK','END_SPEED'].includes(item.code)
+    $('value').hidden=!['HEIGHT_LIMIT','OTHER','SUPPLEMENT','NO_TRUCK','NO_TRUCK_BUS','END_SPEED'].includes(item.code)
     if($('value').value!==(item.value||''))$('value').value=item.value||''
     txt('choose',classes.has(item.code)?'Promeni znak':'Izaberi znak')
     txt('reject',item.status==='rejected'?'Vrati':'✕ Nije znak')
@@ -354,6 +430,12 @@ function draw(){
   scale=Math.min(w/photo.width,h/photo.height)*zoom
   const x=(w-photo.width*scale)/2+offset[0],y=(h-photo.height*scale)/2+offset[1]
   ctx.drawImage(photo,x,y,photo.width*scale,photo.height*scale)
+  if(finding?.hit){
+    const [a,b,c,d]=finding.hit.box
+    ctx.save();ctx.strokeStyle='#ff88ed';ctx.lineWidth=3;ctx.setLineDash([6,4])
+    ctx.strokeRect(x+a*scale-3,y+b*scale-3,c*scale+6,d*scale+6)
+    ctx.restore()
+  }
   txt('reset',Math.round(zoom*100)+'%')
   frame.items.forEach((item,i)=>{
     if(item.status==='rejected')return
@@ -442,25 +524,6 @@ canvas.onpointerup=()=>{
 
 $('help').onclick=()=>show('Rad sa kadrovima',
   '← / →    Prethodni i sledeći kadar\nTab    Sledeći okvir na slici\nK    Katalog i ispravka oznake\nP    Potvrdi predlog\nX    Odbaci ili vrati okvir\nN    Nacrtaj novi okvir i preko postojećeg\nCtrl+Z    Poništi izmenu na ovom kadru\nEnter    Završi pregled i pređi na sledeći\nEsc    Zatvori prozor ili prekini crtanje\n\nZa pomeranje okvira prevuci njegovu unutrašnjost. Za promenu veličine prevuci beli ugao izabranog okvira. Točkić zumira oko kursora. Razmak i prevlačenje pomeraju sliku.\n\nŽuti okvir je predlog. Zeleni je potvrđena oznaka. Rezultat uz model se odnosi na prvobitni predlog. Sve izmene se lokalno čuvaju kao nacrt do završetka kadra.')
-$('stats').onclick=()=>{
-  const done=frames.filter(f=>f.complete)
-  const counts=new Map()
-  let empty=0
-  for(const f of done){
-    const items=f.items.filter(i=>i.status==='confirmed')
-    if(!items.length)empty++
-    for(const i of items)counts.set(i.code,(counts.get(i.code)||0)+1)
-  }
-  show('Zbirka za trening','Završeni kadrovi · '+done.length+' / '+frames.length+
-    '\nBez znakova · '+empty+'\nZastupljene klase · '+counts.size+' / '+catalog.length+
-    '\nGrupe za podelu · '+new Set(done.map(f=>f.group)).size+'\n\n')
-  const table=document.createElement('table')
-  for(const [id,n] of [...counts].sort((a,b)=>b[1]-a[1])){
-    const row=table.insertRow()
-    row.insertCell().textContent=classes.get(id).title;row.insertCell().textContent=n
-  }
-  $('info').append(table)
-}
 $('export').onclick=()=>{
   const n=frames.filter(f=>f.complete).length
   show('Izvoz za YOLO','Broj završenih kadrova u celoj kolekciji · '+n+

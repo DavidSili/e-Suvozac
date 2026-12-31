@@ -1,7 +1,12 @@
 'use strict'
 ;(()=>{
   const panel=$('models'),dataset=$('dataset'),parent=$('parentModel')
-  let list,active,timer,busy=false
+  let list,active,timer,busy=false,request=0,offline=false
+  const connection=document.createElement('p')
+  connection.className='error'
+  connection.setAttribute('role','status')
+  connection.hidden=true
+  $('jobMessage').before(connection)
   const stamp=id=>id.slice(0,10)+' '+id.slice(11,19).replaceAll('-',':')+' UTC'
   const pct=x=>Number.isFinite(x)?(100*x).toFixed(2)+'%':'—'
   const message=e=>txt('jobMessage',e.message||String(e))
@@ -11,7 +16,8 @@
       !d?'Završi kadrove iz najmanje dve vožnje i klikni „Izvezi za YOLO”.':
       ['train','val','test'].map(k=>k+' · '+d.count[k]+' kadrova / '+d.objects[k]+' oznaka').join('   |   ')+
       (d.ready?'':' · Nedostaju oznake za trening ili validaciju, ili se katalog promenio. Napravi novi izvoz.'))
-    $('train').disabled=busy||!!active||!list.installed||!d?.ready
+    $('train').disabled=offline||busy||!!active||!list.installed||!d?.ready
+    $('stopTrain').disabled=offline
     $('stopTrain').hidden=!active
     for(const node of [dataset,parent,$('epochs'),$('batch'),$('patience')])node.disabled=busy||!!active
   }
@@ -25,6 +31,38 @@
     for(const [name,metrics] of entries)if(metrics)
       row([name,...['precision','recall','map50','map'].map(key=>pct(metrics[key]))])
     return result
+  }
+  function chart(history,best){
+    const plot=document.createElement('figure')
+    plot.className='learning'
+    const caption=document.createElement('figcaption')
+    const svg=document.createElementNS('http://www.w3.org/2000/svg','svg')
+    svg.setAttribute('viewBox','0 0 740 175')
+    svg.setAttribute('role','img')
+    svg.setAttribute('aria-label','Rezultati validacije po epohama. Tabela je ispod grafikona.')
+    const x=n=>45+674*(n-1)/Math.max(1,history.at(-1).epoch-1)
+    const y=n=>146-135*n
+    function add(tag,attrs,label=''){
+      const node=document.createElementNS(svg.namespaceURI,tag)
+      for(const [k,v] of Object.entries(attrs))node.setAttribute(k,v)
+      node.textContent=label;svg.append(node);return node
+    }
+    for(const n of [0,.25,.5,.75,1]){
+      add('line',{x1:45,x2:719,y1:y(n),y2:y(n),stroke:'#d6e2e7'})
+      add('text',{x:2,y:y(n)+4},n*100+'%')
+    }
+    for(const n of new Set([1,history.at(-1).epoch]))add('text',{x:x(n),y:167,'text-anchor':'middle'},n)
+    add('line',{x1:x(best),x2:x(best),y1:10,y2:147,stroke:'#556879','stroke-dasharray':'4 3'})
+    for(const [key,name,color] of [['map','mAP50–95','#007466'],['map50','mAP50','#245ab6'],['precision','Preciznost','#9946ab'],['recall','Odziv','#ae5312']]){
+      const points=history.filter(h=>Number.isFinite(h[key]))
+      const legend=document.createElement('span')
+      legend.style.color=color;legend.textContent=name+' '+pct(history.at(-1)[key]);caption.append(legend)
+      add('polyline',{points:points.map(h=>x(h.epoch)+','+y(h[key])).join(' '),stroke:color,fill:'none','stroke-width':key==='map'?3:1.5})
+      const last=points.at(-1)
+      if(last)add('circle',{cx:x(last.epoch),cy:y(last[key]),r:3,fill:color})
+    }
+    plot.append(caption,svg)
+    return plot
   }
   async function download(v){
     try{
@@ -58,6 +96,7 @@
       const best=v.bestEpoch||v.history.reduce((a,b)=>b.map>a.map?b:a).epoch
       line('p',(v.earlyStopped?'Rano zaustavljeno · ':'')+'Najbolja validacija u epohi '+best+
         (v.patience?' · Bez poboljšanja '+v.stale+' / '+v.patience:' · Rano zaustavljanje isključeno'))
+      div.append(chart(v.history,best))
       const details=line('details','')
       details.id='epochs-'+v.id
       details.open=!!$(details.id)?.open
@@ -82,8 +121,24 @@
   }
   async function refresh(initial=false){
     clearTimeout(timer)
+    const id=++request
+    let data
     try{
-      list=await api('jobs/list')
+      data=await api('jobs/list',undefined,AbortSignal.timeout(10000))
+    }catch(e){
+      if(id!==request)return
+      offline=true
+      $('train').disabled=$('stopTrain').disabled=true
+      connection.textContent='Status treninga nije dostupan. Ponovo proveravam za 3 sekunde. '+(list?'Prikazani su poslednji poznati podaci.':'')
+      connection.hidden=false
+      timer=setTimeout(()=>refresh(initial),3000)
+      return
+    }
+    if(id!==request)return
+    offline=false
+    connection.hidden=true
+    try{
+      list=data
       active=list.versions.find(v=>v.status==='running')
       const previousDataset=dataset.value,previousParent=parent.value
       dataset.replaceChildren(...list.datasets.map(d=>new Option(stamp(d.id),d.id)))
@@ -91,6 +146,13 @@
         ...list.versions.filter(v=>v.status==='done').map(v=>new Option(stamp(v.id)+' · '+v.sha256.slice(0,8),v.id)))
       if(initial&&parent.options.length>1)parent.selectedIndex=1
       if(!initial){dataset.value=previousDataset;parent.value=previousParent}
+      if(active){
+        dataset.value=active.source
+        parent.value=active.parent||''
+        $('epochs').value=active.epochs
+        $('batch').value=active.batch
+        $('patience').value=active.patience
+      }
       $('versions').replaceChildren(...list.versions.map(card))
       txt('jobs',active?'Trening · '+active.epoch+'/'+active.epochs:'Trening i modeli')
       updateForm()

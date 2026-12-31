@@ -21,9 +21,9 @@ function replayJobs(base,jobs){
   }
   function start({batch,old,new:target}){
     if(active?.running)throw Error('Replay je već pokrenut.')
-    if(!Number.isInteger(batch)||batch<1||batch>packages().length)throw Error('Nepoznat paket.')
+    if(!Number.isInteger(batch)||batch<0||batch>packages().length||!packages().length)throw Error('Nepoznat paket.')
     const models=jobs.versions().filter(v=>v.status==='done')
-    if(old===target||![old,target].every(id=>models.some(v=>v.id===id)))throw Error('Izaberi dve različite završene verzije.')
+    if((old===target&&batch!==0)||![old,target].every(id=>models.some(v=>v.id===id)))throw Error('Izaberi dve različite završene verzije.')
     if(!fs.existsSync(python))throw Error('Pokreni tool/setup-trainer.cmd.')
     const id=randomUUID(),dir=path.join(root,id)
     const request={batch,old,new:target,started:new Date().toISOString()}

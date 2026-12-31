@@ -76,6 +76,10 @@ function modelJobs(base){
     const send=data=>{res.setHeader('Content-Type','application/json');res.end(JSON.stringify(data))}
     const [, , ,action,id]=req.url.split('/')
     if(req.method==='GET'&&action==='list')return send({datasets:datasets(),versions:versions(),installed:exists(python)&&exists(seed)})
+    if(req.method==='GET'&&action==='manifest'){
+      if(!ids(exports).includes(id))throw Error('Nepoznat izvoz.')
+      return send(read(path.join(exports,id,'manifest.json')))
+    }
     if(req.method==='POST'&&action==='start'){
       if(!(Number(req.headers['content-length'])<=2048))throw Error('Neispravni parametri.')
       const chunks=[]

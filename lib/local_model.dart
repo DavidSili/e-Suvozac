@@ -85,6 +85,15 @@ const localClasses = <String>[
   'ONE_WAY_RIGHT',
   'CYCLE_PATH_END',
   'CYCLISTS',
+  'FUEL_STATION',
+  'ROUNDABOUT_AHEAD',
+  'NO_TRUCK_BUS',
+  'DEAD_END_LEFT',
+  'DEAD_END_RIGHT',
+  'DEAD_END',
+  'TOW_AWAY',
+  'NO_MOTORCYCLE',
+  'NO_MOPED',
 ];
 
 final localIdPattern = RegExp(r'^local_[0-9a-f]{64}$');
@@ -101,6 +110,7 @@ final localIdPattern = RegExp(r'^local_[0-9a-f]{64}$');
   final bytes = Uint8List.sublistView(data, headerLength);
   final digest = sha256.convert(bytes).toString();
   if (header != 'ESUV1\n$digest\n${localClasses.join(',')}\n' &&
+      header != 'ESUV1\n$digest\n${localClasses.take(76).join(',')}\n' &&
       header != 'ESUV1\n$digest\n${localClasses.take(64).join(',')}\n' &&
       header != 'ESUV1\n$digest\n${localClasses.take(60).join(',')}\n' &&
       header != 'ESUV1\n$digest\n${localClasses.take(59).join(',')}\n' &&

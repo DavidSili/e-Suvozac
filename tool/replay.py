@@ -28,15 +28,15 @@ if args.panel:
 archives = list(read(p / 'archives.json'))
 if batch is None:
     batch = len(archives)
-if not 1 <= batch <= len(archives):
+if not (args.panel and batch == 0) and not 1 <= batch <= len(archives):
     parser.error('Nepoznat paket')
 runs = sorted(r for r in (p/'runs').iterdir() if (r/'model.esmodel').is_file()
               and read(r/'progress.json').get('status') == 'done')
-if len(runs) < 2:
+if not args.panel and len(runs) < 2:
     parser.error('Potrebna su dva završena treninga.')
 new = runs[-1]
 job = read(new/'job.json')
-old = next((r for r in runs[:-1] if r.name == job.get('parent')), runs[-2])
+old = next((r for r in runs[:-1] if r.name == job.get('parent')), runs[-2] if len(runs)>1 else new)
 if args.panel:
     old, new = [next(r for r in runs if r.name == request[key]) for key in ('old','new')]
     job = read(new/'job.json')
@@ -48,7 +48,7 @@ parts = {f['key']: f for f in m['manifest']}
 opts = ort.SessionOptions()
 opts.intra_op_num_threads = 4
 nets = []
-for run in (old, new):
+for run in dict.fromkeys((old, new)):
     magic, digest, names, model = (run/'model.esmodel').read_bytes().split(b'\n', 3)
     if magic != b'ESUV1' or digest.decode() != hashlib.sha256(model).hexdigest():
         raise ValueError('Neispravan paket')
@@ -87,7 +87,9 @@ def detect(net, labels, tensor, scale, dx, dy, width, height):
 
 
 frames = sorted((read(f) for f in (p/'frames').glob('*.json')), key=lambda f: f['time'])
-frames = [f for f in frames if f['archive'] == archives[batch-1]]
+numbers = {archive: i for i, archive in enumerate(archives, 1)}
+frames = [f for f in frames if f.get('hits') and f['archive'] in numbers
+          and (batch == 0 or f['archive'] == archives[batch-1])]
 out = []
 print(f'0/{len(frames)}', flush=True)
 for f in frames:
@@ -103,9 +105,10 @@ for f in frames:
     img = cv2.warpAffine(im, np.float32([[s, 0, dx], [0, s, dy]]), (640, 640),
                          borderValue=(114, 114, 114))
     t = cv2.dnn.blobFromImage(img, 1/255, swapRB=True)
-    a, b = [detect(net, labels, t, s, dx, dy, w, h) for net, labels in nets]
-    out.append(dict(key=k, ext=f['ext'], n=f['number'], part=part.get('part', 'unlabeled'),
-                    old=a, new=b, truth=part.get('annotations', [])))
+    predictions = [detect(net, labels, t, s, dx, dy, w, h) for net, labels in nets]
+    out.append(dict(key=k, ext=f['ext'], n=f['number'], batch=numbers[f['archive']],
+                    part=part.get('part', 'unlabeled'), old=predictions[0], new=predictions[-1],
+                    truth=part.get('annotations', [])))
     if len(out) % 10 == 0 or len(out) == len(frames):
         print(f'{len(out)}/{len(frames)}', flush=True)
 if not out:

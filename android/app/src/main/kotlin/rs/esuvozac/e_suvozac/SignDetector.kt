@@ -98,7 +98,8 @@ class SignDetector(private val root: File, messenger: BinaryMessenger) : AutoClo
                     out.shape.contentEquals(longArrayOf(1,63,8400)) ||
                     out.shape.contentEquals(longArrayOf(1,64,8400)) ||
                     out.shape.contentEquals(longArrayOf(1,68,8400)) ||
-                    out.shape.contentEquals(longArrayOf(1,80,8400)))
+                    out.shape.contentEquals(longArrayOf(1,80,8400)) ||
+                    out.shape.contentEquals(longArrayOf(1,94,8400)))
             require(out.type == ai.onnxruntime.OnnxJavaType.FLOAT)
         }
         val scale = size.toFloat() / maxOf(w, h)

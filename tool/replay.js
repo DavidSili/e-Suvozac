@@ -38,7 +38,7 @@
       state=await api('replay/list')
       const {active,models,packages,history}=state
       if(init){
-        batch.replaceChildren(...packages.map((p,i)=>new Option('#'+(i+1)+' · '+p,i+1)))
+        batch.replaceChildren(new Option('Svi paketi',0),...packages.map((p,i)=>new Option('#'+(i+1)+' · '+p,i+1)))
         for(const select of [left,right])select.replaceChildren(...models.map(m=>new Option(modelName(m),m.id)))
         batch.value=String(active?.running?active.batch:packages.length)
         if(active?.running){left.value=active.old;right.value=active.new}
@@ -46,7 +46,7 @@
       }
       options()
       $('replayHistory').replaceChildren(...history.map(r=>button(
-        'Paket #'+r.batch+' · '+date(r.started)+' · '+[r.old,r.new].map(id=>models.find(m=>m.id===id)?.sha256.slice(0,12)||id).join(' → '),
+        (r.batch?'Paket #'+r.batch:'Svi paketi')+' · '+date(r.started)+' · '+[r.old,r.new].map(id=>models.find(m=>m.id===id)?.sha256.slice(0,12)||id).join(' → '),
         ()=>{watch=null;open(r.id)})))
       if(!history.length)txt('replayHistory','Još nema završenih poređenja.')
       if(active?.running){
@@ -79,7 +79,7 @@
     const item=frames.find(f=>f.key===e.data?.editReplay)
     if(!item||failed)return
     panel.close()
-    $('route').value='';$('filter').value='order';$('number').value=''
+    $('route').value='';$('filter').value='order';$('number').value='';$('signFilter').value=''
     filter(item.key)
   })
 })()

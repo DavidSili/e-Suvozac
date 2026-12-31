@@ -17,6 +17,10 @@ void main() {
     ]);
     final data = package(localClasses.join(','));
     expect(
+      decodeModelPackage(package(localClasses.take(76).join(','))).bytes,
+      bytes,
+    );
+    expect(
       decodeModelPackage(package(localClasses.take(64).join(','))).bytes,
       bytes,
     );
@@ -74,7 +78,9 @@ void main() {
       row(79, 510),
       row(80, 535),
       row(81, 560),
-    ], const Size(580, 100));
+      row(82, 585),
+      row(localClasses.length, 610),
+    ], const Size(630, 100));
     expect(
       [...found, ...arrows].map((f) => f.code),
       containsAll([
@@ -97,12 +103,26 @@ void main() {
         'ONE_WAY_RIGHT',
         'CYCLE_PATH_END',
         'CYCLISTS',
+        'FUEL_STATION',
+        'ROUNDABOUT_AHEAD',
       ]),
     );
     expect(found.length, 12);
-    expect(arrows.length, 8);
+    expect(arrows.length, 10);
     expect(found.map((f) => f.attributes['kmh']), containsAll([10, 30]));
-    expect(localClasses.length, 81);
+    expect(localClasses.length, 90);
+    final signs = decodeObjects(Detector.custom, [
+      for (var id = 83; id <= 89; id++) row(id, 20.0 + (id - 83) * 25),
+    ], const Size(190, 100));
+    expect(signs.map((f) => f.code), unorderedEquals([
+      'NO_TRUCK_BUS',
+      'DEAD_END_LEFT',
+      'DEAD_END_RIGHT',
+      'DEAD_END',
+      'TOW_AWAY',
+      'NO_MOTORCYCLE',
+      'NO_MOPED',
+    ]));
   });
   test('Prethodna lokalna verzija se može ponovo izabrati', () async {
     final id = 'local_${'a' * 64}';

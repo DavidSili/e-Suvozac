@@ -76,7 +76,7 @@ async function main(){
   const sessions=await loadSessions()
   const files=new Map([['review.html','text/html'],['lab.js','text/javascript'],['volan.svg','image/svg+xml'],['volan.png','image/png']])
   files.set('route.js','text/javascript')
-  for(const file of ['boxes.js','training.js','catalog.js'])files.set(file,'text/javascript')
+  for(const file of ['boxes.js','training.js','catalog.js','analysis.js','statistics.js'])files.set(file,'text/javascript')
   files.set('training.html','text/html')
   files.set('training.css','text/css')
   const training=require('./training.cjs').createTraining({sessions,models,detect})
