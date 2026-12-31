@@ -127,7 +127,9 @@ U režimu čuvanja ponovljeni kandidat sličnog položaja pokreće upis celog ka
 
 U meniju kamere vidiš izabrani model i zauzeće zbirke. „Promeni” otvara izbor modela koji važi i za pojedinačne fotografije i za kameru na mapi. Broj kategorija označava veličinu kataloga modela, bez garancije da je za svaku kategoriju bilo primera na treningu.
 
-Kada ručno zaustaviš režim sa čuvanjem, otvara se izveštaj. Posle automatskog zaustavljanja otvori „Poslednji izveštaj” u meniju kamere dok si parkiran. Telefon pamti poslednji izveštaj režima sa čuvanjem. Detekcije se broje po kadru pa se isti znak može pojaviti više puta. FPS meri obrađene kadrove u sekundi.
+Kada ručno zaustaviš režim sa čuvanjem, otvara se izveštaj. Posle automatskog zaustavljanja otvori „Poslednji izveštaj” u meniju kamere dok si parkiran. Od druge sačuvane vožnje dostupna je i „Istorija vožnji”. Telefon pamti najnovijih 20 izveštaja nezavisno od zbirke fotografija. „Samo prepoznavanje” ne dodaje izveštaj.
+
+Izveštaj razdvaja kadrove bez kandidata, kadrove sa kandidatima bez potvrde i kadrove sa bar jednom potvrdom. FPS meri obrađene kadrove u sekundi. Ponovljena očitavanja istog praćenog znaka broje se jednom. Promena svetla ili ponovna detekcija posle gubitka praćenja može se brojati kao novi događaj. „Tok vožnje” prikazuje vreme prvih 200 potvrda od početka sesije. Zbir obuhvata celu sesiju. Potvrda znači da je detekcija prošla filter kroz više kadrova. Za procenu tačnosti potreban je pregled snimaka.
 
 ### Testna ruta
 

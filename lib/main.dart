@@ -224,6 +224,7 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
   final prefs = SharedPreferencesAsync();
   static const hintKey = 'map.addMarkHintDismissed';
   bool showHint = false;
+  bool cameraOnly = false;
   List<RoadMark> marks = [];
   bool ready = false, starting = false;
   final tracking = MapTracking();
@@ -957,203 +958,214 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
               const Text('Blizina ne potvrđuje ulicu ni smer.'),
             ],
             Expanded(
-              child: FlutterMap(
-                mapController: map,
-                options: MapOptions(
-                  initialCenter: widget.view.center,
-                  initialZoom: widget.view.zoom,
-                  initialRotation: widget.view.rotation,
-                  onMapReady: () {
-                    mapReady = true;
-                    locate(automatic: true);
-                  },
-                  onMapEvent: (event) {
-                    if (!mounted || !mapReady) return;
-                    final wasTracking = tracking.enabled;
-                    tracking.handle(event);
-                    if (tracking.enabled != wasTracking) setState(() {});
-                    final shown = vehicle.value?.point;
-                    if (shown != null &&
-                        tracking.needsCenter(event.camera, shown)) {
-                      WidgetsBinding.instance.addPostFrameCallback((_) {
-                        final current = vehicle.value?.point;
-                        if (mounted &&
-                            current != null &&
-                            tracking.needsCenter(map.camera, current)) {
-                          tracking.followPosition(map, current);
-                        }
-                      });
-                    }
-                    viewTimer?.cancel();
-                    viewTimer = Timer(
-                      const Duration(milliseconds: 350),
-                      saveView,
-                    );
-                  },
-                  maxZoom: 19,
-                  onTap: (_, point) => setMarkDirection(point),
-                  onLongPress: (_, point) {
-                    if (ready && pending == null) add(point);
-                  },
-                ),
-                children: [
-                  TileLayer(
-                    urlTemplate:
-                        'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-                    userAgentPackageName: 'rs.esuvozac.e_suvozac',
-                    maxNativeZoom: 19,
+              child: LiveSigns(
+                key: liveKey,
+                onCameraOnly: (value) {
+                  if (mounted && value != cameraOnly) {
+                    setState(() => cameraOnly = value);
+                  }
+                },
+                location: sampleLocation,
+                map: FlutterMap(
+                  mapController: map,
+                  options: MapOptions(
+                    initialCenter: widget.view.center,
+                    initialZoom: widget.view.zoom,
+                    initialRotation: widget.view.rotation,
+                    onMapReady: () {
+                      mapReady = true;
+                      locate(automatic: true);
+                    },
+                    onMapEvent: (event) {
+                      if (!mounted || !mapReady) return;
+                      final wasTracking = tracking.enabled;
+                      tracking.handle(event);
+                      if (tracking.enabled != wasTracking) setState(() {});
+                      final shown = vehicle.value?.point;
+                      if (shown != null &&
+                          tracking.needsCenter(event.camera, shown)) {
+                        WidgetsBinding.instance.addPostFrameCallback((_) {
+                          final current = vehicle.value?.point;
+                          if (mounted &&
+                              current != null &&
+                              tracking.needsCenter(map.camera, current)) {
+                            tracking.followPosition(map, current);
+                          }
+                        });
+                      }
+                      viewTimer?.cancel();
+                      viewTimer = Timer(
+                        const Duration(milliseconds: 350),
+                        saveView,
+                      );
+                    },
+                    maxZoom: 19,
+                    onTap: (_, point) => setMarkDirection(point),
+                    onLongPress: (_, point) {
+                      if (ready && pending == null) add(point);
+                    },
                   ),
-                  PolylineLayer(
-                    polylines: [
-                      for (final m in marks)
-                        if (m.end != null)
-                          Polyline(
-                            points: [m.point, m.end!],
-                            color: Colors.deepOrange,
-                            strokeWidth: 5,
-                          ),
-                    ],
-                  ),
-                  MarkerLayer(
-                    markers: [
-                      if (pending != null && !marks.contains(pending))
-                        Marker(
-                          point: pending!.point,
-                          width: 62,
-                          height: 60,
-                          rotate: true,
-                          child: pending!.kind.restriction
-                              ? SpeedMarker(mark: pending!)
-                              : SchoolMarker(mark: pending!),
-                        ),
-                      for (final m in marks)
-                        if (m.end != null)
+                  children: [
+                    TileLayer(
+                      urlTemplate:
+                          'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                      userAgentPackageName: 'rs.esuvozac.e_suvozac',
+                      maxNativeZoom: 19,
+                    ),
+                    PolylineLayer(
+                      polylines: [
+                        for (final m in marks)
+                          if (m.end != null)
+                            Polyline(
+                              points: [m.point, m.end!],
+                              color: Colors.deepOrange,
+                              strokeWidth: 5,
+                            ),
+                      ],
+                    ),
+                    MarkerLayer(
+                      markers: [
+                        if (pending != null && !marks.contains(pending))
                           Marker(
-                            point: m.end!,
-                            child: GestureDetector(
-                              onTap: () => inspect(m),
-                              child: const Icon(
-                                Icons.flag,
-                                color: Colors.deepOrange,
-                              ),
-                            ),
+                            point: pending!.point,
+                            width: 62,
+                            height: 60,
+                            rotate: true,
+                            child: pending!.kind.restriction
+                                ? SpeedMarker(mark: pending!)
+                                : SchoolMarker(mark: pending!),
                           ),
-                      for (final m in marks)
-                        Marker(
-                          point: m.point,
-                          width: m.kind == Kind.school || m.kind.restriction
-                              ? 62
-                              : 44,
-                          height: m.kind == Kind.school || m.kind.restriction
-                              ? 60
-                              : 44,
-                          rotate: m.kind != Kind.other,
-                          child: GestureDetector(
-                            onTap: !ready
-                                ? null
-                                : pending != null
-                                ? () => setMarkDirection(m.point)
-                                : () => inspect(m),
-                            child: Tooltip(
-                              message: m.label,
-                              child: switch (m.kind) {
-                                Kind.school => SchoolMarker(mark: m),
-                                Kind.hole => const PotholeSign(),
-                                Kind.limit ||
-                                Kind.endLimit ||
-                                Kind.noPassing ||
-                                Kind.endPassing ||
-                                Kind.endAll => SpeedMarker(mark: m),
-                                Kind.other => CircleAvatar(
-                                  backgroundColor: Colors.teal.shade800,
-                                  foregroundColor: Colors.white,
-                                  child: const Icon(Icons.signpost),
-                                ),
-                              },
-                            ),
-                          ),
-                        ),
-                    ],
-                  ),
-                  ValueListenableBuilder<VehiclePose?>(
-                    valueListenable: vehicle,
-                    builder: (_, pose, _) => IgnorePointer(
-                      child: MarkerLayer(
-                        markers: [
-                          if (pose != null)
+                        for (final m in marks)
+                          if (m.end != null)
                             Marker(
-                              point: pose.point,
-                              width: 42,
-                              height: 42,
-                              child: DecoratedBox(
-                                decoration: BoxDecoration(
-                                  shape: BoxShape.circle,
-                                  color: pose.estimated && pose.bearing == null
-                                      ? Colors.blueGrey
-                                      : Colors.blue.shade700,
-                                  border: Border.all(
-                                    color: Colors.white,
-                                    width: 3,
-                                  ),
-                                  boxShadow: const [
-                                    BoxShadow(
-                                      blurRadius: 5,
-                                      color: Colors.black38,
-                                    ),
-                                  ],
-                                ),
-                                child: Transform.rotate(
-                                  angle: (pose.bearing ?? 0) * math.pi / 180,
-                                  child: Icon(
-                                    pose.bearing == null
-                                        ? Icons.my_location
-                                        : Icons.navigation,
-                                    size: 26,
-                                    color: Colors.white,
-                                    semanticLabel: pose.estimated
-                                        ? 'Procenjena lokacija'
-                                        : 'GPS lokacija',
-                                  ),
+                              point: m.end!,
+                              child: GestureDetector(
+                                onTap: () => inspect(m),
+                                child: const Icon(
+                                  Icons.flag,
+                                  color: Colors.deepOrange,
                                 ),
                               ),
                             ),
-                        ],
-                      ),
+                        for (final m in marks)
+                          Marker(
+                            point: m.point,
+                            width: m.kind == Kind.school || m.kind.restriction
+                                ? 62
+                                : 44,
+                            height: m.kind == Kind.school || m.kind.restriction
+                                ? 60
+                                : 44,
+                            rotate: m.kind != Kind.other,
+                            child: GestureDetector(
+                              onTap: !ready
+                                  ? null
+                                  : pending != null
+                                  ? () => setMarkDirection(m.point)
+                                  : () => inspect(m),
+                              child: Tooltip(
+                                message: m.label,
+                                child: switch (m.kind) {
+                                  Kind.school => SchoolMarker(mark: m),
+                                  Kind.hole => const PotholeSign(),
+                                  Kind.limit ||
+                                  Kind.endLimit ||
+                                  Kind.noPassing ||
+                                  Kind.endPassing ||
+                                  Kind.endAll => SpeedMarker(mark: m),
+                                  Kind.other => CircleAvatar(
+                                    backgroundColor: Colors.teal.shade800,
+                                    foregroundColor: Colors.white,
+                                    child: const Icon(Icons.signpost),
+                                  ),
+                                },
+                              ),
+                            ),
+                          ),
+                      ],
                     ),
-                  ),
-                  const MapWheelZoom(),
-                  const MapCompass(),
-                  Align(
-                    alignment: Alignment.topRight,
-                    child: Padding(
-                      padding: const EdgeInsets.only(top: 68, right: 12),
-                      child: MapFollowButton(
-                        active: tracking.enabled && !needsPermission,
-                        onPressed: toggleTracking,
-                      ),
-                    ),
-                  ),
-                  const MapZoomSlider(),
-                  LiveSigns(key: liveKey, location: sampleLocation),
-                  Align(
-                    alignment: Alignment.bottomLeft,
-                    child: Material(
-                      color: Colors.white,
-                      child: InkWell(
-                        onTap: () => launchUrl(
-                          Uri.parse('https://www.openstreetmap.org/copyright'),
+                    ValueListenableBuilder<VehiclePose?>(
+                      valueListenable: vehicle,
+                      builder: (_, pose, _) => IgnorePointer(
+                        child: MarkerLayer(
+                          markers: [
+                            if (pose != null)
+                              Marker(
+                                point: pose.point,
+                                width: 42,
+                                height: 42,
+                                child: DecoratedBox(
+                                  decoration: BoxDecoration(
+                                    shape: BoxShape.circle,
+                                    color:
+                                        pose.estimated && pose.bearing == null
+                                        ? Colors.blueGrey
+                                        : Colors.blue.shade700,
+                                    border: Border.all(
+                                      color: Colors.white,
+                                      width: 3,
+                                    ),
+                                    boxShadow: const [
+                                      BoxShadow(
+                                        blurRadius: 5,
+                                        color: Colors.black38,
+                                      ),
+                                    ],
+                                  ),
+                                  child: Transform.rotate(
+                                    angle: (pose.bearing ?? 0) * math.pi / 180,
+                                    child: Icon(
+                                      pose.bearing == null
+                                          ? Icons.my_location
+                                          : Icons.navigation,
+                                      size: 26,
+                                      color: Colors.white,
+                                      semanticLabel: pose.estimated
+                                          ? 'Procenjena lokacija'
+                                          : 'GPS lokacija',
+                                    ),
+                                  ),
+                                ),
+                              ),
+                          ],
                         ),
-                        child: const Padding(
-                          padding: EdgeInsets.all(5),
-                          child: Text('© OpenStreetMap contributors'),
+                      ),
+                    ),
+                    const MapWheelZoom(),
+                    const MapCompass(),
+                    Align(
+                      alignment: Alignment.topRight,
+                      child: Padding(
+                        padding: const EdgeInsets.only(top: 68, right: 12),
+                        child: MapFollowButton(
+                          active: tracking.enabled && !needsPermission,
+                          onPressed: toggleTracking,
                         ),
                       ),
                     ),
-                  ),
-                ],
+                    const MapZoomSlider(),
+                    Align(
+                      alignment: Alignment.bottomLeft,
+                      child: Material(
+                        color: Colors.white,
+                        child: InkWell(
+                          onTap: () => launchUrl(
+                            Uri.parse(
+                              'https://www.openstreetmap.org/copyright',
+                            ),
+                          ),
+                          child: const Padding(
+                            padding: EdgeInsets.all(5),
+                            child: Text('© OpenStreetMap contributors'),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
-            if (pending != null)
+            if (!cameraOnly && pending != null)
               ListTile(
                 title: Text(
                   pending!.kind.restriction
@@ -1170,7 +1182,7 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
                   child: const Text('Otkaži'),
                 ),
               )
-            else if (showHint)
+            else if (!cameraOnly && showHint)
               ListTile(
                 title: const Text('Dug pritisak dodaje oznaku'),
                 subtitle: const Text('Uređuj samo dok si parkiran.'),

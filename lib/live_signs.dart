@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart';
 import 'package:material_ui/material_ui.dart';
 import 'live_frame.dart';
+import 'detection_tracker.dart';
 import 'sign_ocr.dart';
 import 'vision.dart';
 import 'sign_samples.dart';
@@ -16,7 +17,14 @@ import 'camera_menu.dart';
 import 'sign_lab.dart';
 
 class LiveSigns extends StatefulWidget {
-  const LiveSigns({super.key, required this.location});
+  const LiveSigns({
+    super.key,
+    required this.location,
+    required this.map,
+    required this.onCameraOnly,
+  });
+  final ValueChanged<bool> onCameraOnly;
+  final Widget map;
   final SampleLocation? Function() location;
   @override
   LiveSignsState createState() => LiveSignsState();
@@ -25,6 +33,18 @@ class LiveSigns extends StatefulWidget {
 class LiveSignsState extends State<LiveSigns> with WidgetsBindingObserver {
   CameraController? camera;
   bool starting = false, preview = true, collecting = false;
+  CameraLayout layout = CameraLayout.map;
+  late SharedPreferences preferences;
+  void changeLayout(CameraLayout next) {
+    if (!mounted || camera == null) return;
+    setState(() {
+      layout = next;
+      preview = true;
+    });
+    widget.onCameraOnly(next == CameraLayout.camera);
+    unawaited(next.save(preferences));
+  }
+
   Future<void>? processing, closing;
   final clock = Stopwatch();
   int last = -250, frames = 0, saved = 0, elapsed = 0;
@@ -43,6 +63,9 @@ class LiveSignsState extends State<LiveSigns> with WidgetsBindingObserver {
   int lastSample = -1000;
   ui.Image? image;
   List<SignCandidate> candidates = [];
+  DetectionTracker tracker = DetectionTracker();
+  List<ConfirmedSign> confirmed = [];
+  Timer? expiry;
   TripReport? report;
   bool saveFailed = false;
   int generation = 0;
@@ -87,7 +110,13 @@ class LiveSignsState extends State<LiveSigns> with WidgetsBindingObserver {
     image?.dispose();
     image = null;
     candidates = [];
-    if (!disposing && mounted && active != null) setState(() {});
+    expiry?.cancel();
+    confirmed = [];
+    tracker = DetectionTracker();
+    if (!disposing && mounted && active != null) {
+      widget.onCameraOnly(false);
+      setState(() {});
+    }
     if (active == null) {
       await closing;
       return;
@@ -108,7 +137,7 @@ class LiveSignsState extends State<LiveSigns> with WidgetsBindingObserver {
     );
     try {
       final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(TripReport.key, summary);
+      await TripReport.store(prefs, summary);
     } catch (e) {
       debugPrint('Izveštaj: $e');
     }
@@ -172,9 +201,11 @@ class LiveSignsState extends State<LiveSigns> with WidgetsBindingObserver {
     final choice = await showDialog<Object>(
       context: context,
       builder: (ctx) => CameraMenu(
+        initialLayout: CameraLayout.read(settings),
+        onLayoutChanged: (value) => unawaited(value.save(settings)),
         model: title,
         usage: usage,
-        previous: settings.getString(TripReport.key),
+        reports: TripReport.history(settings),
         change: () => Navigator.pop(ctx, true),
       ),
     );
@@ -198,6 +229,9 @@ class LiveSignsState extends State<LiveSigns> with WidgetsBindingObserver {
       return;
     }
     final session = ++generation;
+    preferences = settings;
+    layout = CameraLayout.read(settings);
+    if (layout != CameraLayout.map) preview = true;
     final save = mode != CameraMode.preview;
     routeId = mode == CameraMode.route
         ? DateTime.now().toUtc().toIso8601String()
@@ -270,6 +304,7 @@ class LiveSignsState extends State<LiveSigns> with WidgetsBindingObserver {
       report = TripReport(detectorTitle(model), mode);
       saveFailed = false;
       camera = controller;
+      widget.onCameraOnly(layout == CameraLayout.camera);
       if (periodic) {
         diagnosticEnd = Timer(timeLimit, () {
           if (mounted && generation == session) unawaited(stop());
@@ -370,8 +405,17 @@ class LiveSignsState extends State<LiveSigns> with WidgetsBindingObserver {
         }
       }
       if (!mounted || generation != session) return;
-      if (!mounted || generation != session) return;
-      report?.record(results);
+      final stable = tracker.update(
+        results,
+        now,
+        view: (frame.width, frame.height, orientation),
+      );
+      report?.record(
+        stable.where((s) => s.fresh).map((s) => s.sign),
+        elapsedMs: now,
+        hasCandidates: results.isNotEmpty,
+        hasConfirmation: stable.isNotEmpty,
+      );
       elapsed = timer.elapsedMilliseconds;
       final reason = collecting && routeId != null
           ? routeSampler.observe(results.map(asRing).toList(), now)
@@ -427,6 +471,18 @@ class LiveSignsState extends State<LiveSigns> with WidgetsBindingObserver {
       setState(() {
         frames++;
         candidates = results;
+        confirmed = stable;
+        expiry?.cancel();
+        if (results.isNotEmpty) {
+          expiry = Timer(const Duration(milliseconds: 1200), () {
+            if (mounted && generation == session) {
+              setState(() {
+                confirmed = [];
+                candidates = [];
+              });
+            }
+          });
+        }
         image?.dispose();
         image = preview ? photo : null;
         if (preview) photo = null;
@@ -446,113 +502,230 @@ class LiveSignsState extends State<LiveSigns> with WidgetsBindingObserver {
     final on = camera != null;
     final fps = frames * 1000 / (clock.elapsedMilliseconds + 1);
     final img = image;
-    return Align(
-      alignment: Alignment.topLeft,
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Material(
-          elevation: 3,
-          color: on ? const Color(0xff102939) : Colors.white,
-          borderRadius: BorderRadius.circular(on ? 14 : 28),
-          clipBehavior: Clip.antiAlias,
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    IconButton(
-                      tooltip: on ? 'Zaustavi kameru' : 'Kamera uživo',
-                      onPressed: starting || closing != null
-                          ? null
-                          : on
-                          ? () => stop(manual: true)
-                          : start,
-                      icon: starting
-                          ? const SizedBox.square(
-                              dimension: 18,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            )
-                          : Icon(
-                              on ? Icons.stop_circle : Icons.videocam_outlined,
-                              color: on
-                                  ? Colors.redAccent
-                                  : Colors.teal.shade800,
-                            ),
-                    ),
-                    if (on) ...[
-                      Text(
-                        collecting
-                            ? '${routeId != null
-                                  ? "Ruta"
-                                  : periodic
-                                  ? "Test"
-                                  : "Čuvam"} · $saved'
-                            : 'Uživo',
-                        style: const TextStyle(color: Colors.white),
-                      ),
-                      IconButton(
-                        tooltip: preview ? 'Sakrij kadar' : 'Prikaži kadar',
-                        onPressed: () => setState(() => preview = !preview),
-                        icon: Icon(
-                          preview
-                              ? Icons.visibility_off_outlined
-                              : Icons.visibility_outlined,
-                          color: Colors.white,
+    final frame = img == null
+        ? const Center(child: CircularProgressIndicator())
+        : FittedBox(
+            fit: BoxFit.contain,
+            child: SizedBox(
+              width: img.width.toDouble(),
+              height: img.height.toDouble(),
+              child: Stack(
+                children: [
+                  RawImage(image: img),
+                  for (final c in candidates)
+                    Positioned.fromRect(
+                      rect: c.box,
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          border: Border.all(
+                            color: confirmed.any((s) => s.sign == c)
+                                ? Colors.tealAccent
+                                : Colors.amber,
+                            width: 7,
+                          ),
                         ),
                       ),
-                    ],
-                  ],
-                ),
-                if (on && preview && img != null)
-                  SizedBox(
-                    width: 145,
-                    height: 130,
-                    child: FittedBox(
-                      fit: BoxFit.contain,
+                    ),
+                ],
+              ),
+            ),
+          );
+    final details =
+        '${fps.toStringAsFixed(1)} FPS · $elapsed ms · potvrđeno: ${confirmed.length}';
+    final labels = confirmed
+        .take(2)
+        .map((s) => '${description(s.sign)}${s.approaching ? " · bliže" : ""}');
+    final activeLayout = on ? layout : CameraLayout.map;
+    final picker = LayoutPicker(
+      current: layout,
+      compact: true,
+      onSelected: changeLayout,
+    );
+    return DriveLayout(
+      map: widget.map,
+      layout: activeLayout,
+      panel: activeLayout != CameraLayout.map
+          ? Material(
+              color: const Color(0xff102939),
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  frame,
+                  Align(
+                    alignment: Alignment.topRight,
+                    child: Material(
+                      color: Colors.black54,
+                      shape: const CircleBorder(),
+                      child: picker,
+                    ),
+                  ),
+                  Align(
+                    alignment: Alignment.topLeft,
+                    child: Material(
+                      color: Colors.black54,
+                      shape: const CircleBorder(),
+                      child: IconButton(
+                        tooltip: 'Zaustavi kameru',
+                        onPressed: () => stop(manual: true),
+                        icon: const Icon(
+                          Icons.stop_circle,
+                          color: Colors.redAccent,
+                        ),
+                      ),
+                    ),
+                  ),
+                  Align(
+                    alignment: Alignment.bottomCenter,
+                    child: ColoredBox(
+                      color: Colors.black87,
                       child: SizedBox(
-                        width: img.width.toDouble(),
-                        height: img.height.toDouble(),
-                        child: Stack(
+                        width: double.infinity,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 4,
+                          ),
+                          child: Text(
+                            [
+                              collecting
+                                  ? 'Sačuvano: $saved · $details'
+                                  : details,
+                              ...labels,
+                            ].join('\n'),
+                            maxLines: 3,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 12,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            )
+          : Align(
+              alignment: Alignment.topLeft,
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: Material(
+                  elevation: 3,
+                  color: on ? const Color(0xff102939) : Colors.white,
+                  borderRadius: BorderRadius.circular(on ? 14 : 28),
+                  clipBehavior: Clip.antiAlias,
+                  child: SingleChildScrollView(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
                           children: [
-                            RawImage(image: img),
-                            for (final c in candidates)
-                              Positioned.fromRect(
-                                rect: c.box,
-                                child: DecoratedBox(
-                                  decoration: BoxDecoration(
-                                    border: Border.all(
-                                      color: Colors.amber,
-                                      width: 7,
+                            IconButton(
+                              tooltip: on ? 'Zaustavi kameru' : 'Kamera uživo',
+                              onPressed: starting || closing != null
+                                  ? null
+                                  : on
+                                  ? () => stop(manual: true)
+                                  : start,
+                              icon: starting
+                                  ? const SizedBox.square(
+                                      dimension: 18,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                      ),
+                                    )
+                                  : Icon(
+                                      on
+                                          ? Icons.stop_circle
+                                          : Icons.videocam_outlined,
+                                      color: on
+                                          ? Colors.redAccent
+                                          : Colors.teal.shade800,
                                     ),
-                                  ),
+                            ),
+                            if (on) ...[
+                              picker,
+                              Text(
+                                collecting
+                                    ? '${routeId != null
+                                          ? "Ruta"
+                                          : periodic
+                                          ? "Test"
+                                          : "Čuvam"} · $saved'
+                                    : 'Uživo',
+                                style: const TextStyle(color: Colors.white),
+                              ),
+                              IconButton(
+                                tooltip: preview
+                                    ? 'Sakrij kadar'
+                                    : 'Prikaži kadar',
+                                onPressed: () =>
+                                    setState(() => preview = !preview),
+                                icon: Icon(
+                                  preview
+                                      ? Icons.visibility_off_outlined
+                                      : Icons.visibility_outlined,
+                                  color: Colors.white,
                                 ),
                               ),
+                            ],
                           ],
                         ),
-                      ),
+                        if (on && preview && img != null)
+                          SizedBox(width: 145, height: 130, child: frame),
+                        if (on)
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(8, 3, 8, 9),
+                            child: SizedBox(
+                              width: 138,
+                              child: Text(
+                                [
+                                  '${model.title} · $details',
+                                  ...labels,
+                                ].join('\n'),
+                                style: const TextStyle(
+                                  fontSize: 11,
+                                  color: Colors.white,
+                                ),
+                              ),
+                            ),
+                          ),
+                      ],
                     ),
                   ),
-                if (on)
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(8, 3, 8, 9),
-                    child: SizedBox(
-                      width: 138,
-                      child: Text(
-                        '${model.title} · ${fps.toStringAsFixed(1)} FPS\n$elapsed ms · detekcije: ${candidates.length}${candidates.isEmpty ? "" : "\n${candidates.take(2).map(description).join("\n")}"}',
-                        style: const TextStyle(
-                          fontSize: 11,
-                          color: Colors.white,
-                        ),
-                      ),
-                    ),
-                  ),
-              ],
+                ),
+              ),
             ),
-          ),
-        ),
-      ),
     );
   }
+}
+
+// Keep the same map element and controller when the camera starts or stops.
+class DriveLayout extends StatelessWidget {
+  const DriveLayout({
+    super.key,
+    required this.map,
+    required this.panel,
+    required this.layout,
+  });
+  final Widget map, panel;
+  final CameraLayout layout;
+  @override
+  Widget build(BuildContext context) => Stack(
+    fit: StackFit.expand,
+    children: [
+      FractionallySizedBox(
+        alignment: Alignment.bottomCenter,
+        heightFactor: layout == CameraLayout.split ? 0.5 : 1,
+        child: Offstage(offstage: layout == CameraLayout.camera, child: map),
+      ),
+      FractionallySizedBox(
+        alignment: Alignment.topCenter,
+        heightFactor: layout == CameraLayout.split ? 0.5 : 1,
+        child: panel,
+      ),
+    ],
+  );
 }
