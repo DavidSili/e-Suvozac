@@ -115,6 +115,34 @@ Otvori Podešavanja → Proba čitanja znakova, pa izaberi detektor na vrhu ekra
 
 Na fotografiji brojevi okvira odgovaraju redosledu rezultata. Procenat predstavlja ocenu detektora. Ni visoka ocena ne garantuje ispravnu klasifikaciju. U probama je YOLO ponekad mešao STOP sa zabranom ulaska. Aplikacija ne utvrđuje da li se signal odnosi na tvoju traku. Nijedan od ovih rezultata ne utiče na procenu brzine, upozorenja ili odluke na raskrsnici.
 
+### Učenje semafora
+
+U meniju kamere izaberi model koji razlikuje boje semafora, na primer svoj YOLO11n, pa **Učenje semafora**. Režim radi do ručnog zaustavljanja ili prekida sesije. Bez detekcije semafora ne čuva fotografije. Istorija ciklusa koristi isti postupak povezivanja sa raskrsnicom kao testna ruta. Snimanje slika radi i bez GPS-a. U ovom režimu ne nastaju predlozi drugih znakova na mapi.
+
+Prvi kadar, potvrđena promena boje i nova dopunska strelica čuvaju se u punom kadru. Za ostale zapise telefon čuva oblast sa semaforima i pojedinačne PNG isečke. Pri kretanju ili bez podatka o brzini razmak je približno sekunda, a pri brzini ispod 3 km/h deset sekundi. Za crveno i žuto zajedno čuvaju se svi dostupni obrađeni kadrovi, do četiri u sekundi. Promena pokreće i upis do dve sekunde prethodnih kadrova sa semaforom i jedne sekunde posle promene. Ako upis zaostane, broj slika u memoriji je ograničen. Izveštaj navodi preskočene kadrove. Važi postojeća kvota zbirke.
+
+Izvezi zbirku kao ZIP, kopiraj je u projektni folder `temp` i u **Priprema za trening** izaberi **Uvezi ZIP iz /temp/**. U filteru prikaza kadrova izaberi **Semafori · sve po vremenu** ili **Semafori · samo promene**. Vremenska traka prikazuje susedne zapise iste sesije u rasponu od dve sekunde pre i posle kadra. Klik na susedni kadar izvan filtera otvara hronološki pregled. Predlozi telefona čekaju proveru kao i ostale oznake. Na celim kadrovima proveri i ostale znakove pre završetka.
+
+### Istorija i analiza ciklusa semafora
+
+U režimima **Testna ruta** i **Prepoznavanje i čuvanje** telefon lokalno čuva do 1.200 početnih opažanja i promena svetla. Za pregled posle vožnje izaberi **Oznake → Ciklusi semafora**. Pregled zaustavlja kameru. Otvori red da vidiš poslednjih 20 zapisa, trajanje opaženog čekanja i izmerene cikluse. Možeš otvoriti lokaciju na mapi ili obrisati istoriju izabranog signala. Ikonica semafora ozna?ava raskrsnicu za koju postoje zapisi. Boja ikonice ne predstavlja stanje svetla.
+
+Procena koristi jednoznačnu raskrsnicu iz lokalnog indeksa na 5–65 m ispred vozila, smer prilaza i GPS sa prijavljenom greškom do 12 m. Za zaključivanje o prilazu potreban je smer iz kretanja. Pri stajanju se pamti poslednji prilaz. U složenim raskrsnicama može doći do izostanka ili pogrešnog povezivanja. Opšti signal i svaka smerna strelica imaju odvojene istorije. Dopunske strelice i nejasni kadrovi ne daju fazu. Filter prikaza ne menja beleženje.
+
+Prvo opažanje zelenog u novom snimanju ne računa se kao promena na zeleno. Prekid opažanja duži od 2,5 s prekida merenje. Pun ciklus se meri od prelaska na zeleno do narednog prelaska na zeleno uz crveno između njih. Prikazuje se medijana poslednjih najviše sedam punih ciklusa ako su zabeležena bar tri i svaki odstupa najviše tri sekunde od medijane. Kratka čekanja iz različitih vožnji se ne sabiraju. Analiza je eksperimentalna i ne predviđa trenutno svetlo.
+
+### Semafori u prikazu kamere
+
+Pre pokretanja kamere možeš izabrati sve smerove, levo, pravo ili desno. Izbor važi za jednu sesiju i utiče samo na prikaz. Za prikupljanje podataka ostaju sve detekcije. Kamera ne zna u kojoj si traci i ne daje uputstvo za prolazak.
+
+Plavi okvir ističe stabilno očitanje u izabranom smeru ili opšti signal bez prepoznate strelice. Ostali semafori imaju siv okvir. Boja opšteg signala i dopunska strelica prikazuju se odvojeno. Ako za isti smer postoje protivrečne boje, piše „nejasno”. Filter odbacuje vrlo uske, sitne i periferne kandidate, pa može preskočiti i semafor koji je važan za tvoju traku. Tačnost prepoznavanja pojedinih smerova zavisi od primera na kojima je model treniran.
+
+### Zvučna i glasovna upozorenja
+
+Dok si parkiran, otvori **Podešavanja → Prilazak znakovima i rupama**. Izaberi kratak ton ili govor na srpskom, dodirni **Isprobaj upozorenje** i sačuvaj izbor. Podrazumevano su najave isključene. Ako Android nema dostupan lokalni glas za srpski, aplikacija koristi ton. Proveri jačinu zvuka za medije. Zvuk za prekoračenje brzine podešava se zasebno.
+
+Najave rade u prvom planu za sačuvane rupe, STOP, ograničenja brzine, zabrane preticanja i početak ili kraj školske zone. Predlozi kamere čekaju tvoju potvrdu. Prag za najavu je oko šest sekundi vožnje, između 45 i 140 m. Aplikacija traži svež GPS, poznat smer, približavanje i brzinu od najmanje 5 km/h. Razmak između najava je najmanje četiri sekunde. Za ponovnu najavu iste oznake potrebno je udaljiti se preko 180 m. Bliske oznake i nepouzdana lokacija mogu dovesti do propuštenih najava.
+
 ### Predlozi znakova sa kamere
 
 „Testna ruta” i „Prepoznavanje i čuvanje” na telefonu beleže predloge za ograničenje brzine, početak i kraj zone škole, STOP i zabranu preticanja. Potrebna je ponovljena detekcija, brzina bar 6 km/h, poznat smer i GPS očitavanje staro do 3 sekunde sa prijavljenom greškom do 15 m. „Samo prepoznavanje” i „Dijagnostika” ne dodaju predloge.

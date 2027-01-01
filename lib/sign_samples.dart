@@ -101,6 +101,72 @@ class SignSamples {
     return matches;
   }
 
+  Future<Directory> saveSignal(
+    ui.Image frame,
+    List<SignCandidate> signs, {
+    required bool full,
+    required String reason,
+    required String session,
+    required DateTime started,
+    required SampleLocation? location,
+    required String model,
+    required int elapsedMs,
+    required String lighting,
+  }) async {
+    final bounds =
+        ui.Offset.zero &
+        ui.Size(frame.width.toDouble(), frame.height.toDouble());
+    final area = full
+        ? bounds
+        : signs
+              .map((s) => s.box)
+              .reduce((a, b) => a.expandToInclude(b))
+              .inflate(64)
+              .intersect(bounds);
+    final x = area.left.floor(), y = area.top.floor();
+    final shift = ui.Offset(-x.toDouble(), -y.toDouble());
+    ui.Image? region;
+    if (!full) {
+      final recorder = ui.PictureRecorder();
+      ui.Canvas(recorder).drawImage(frame, shift, ui.Paint());
+      final picture = recorder.endRecording();
+      try {
+        region = await picture.toImage(
+          area.right.ceil() - x,
+          area.bottom.ceil() - y,
+        );
+      } finally {
+        picture.dispose();
+      }
+    }
+    try {
+      return await save(
+        region ?? frame,
+        [
+          for (final s in signs)
+            (
+              box: s.box.shift(shift),
+              code: s.code,
+              confidence: s.confidence,
+              rawText: s.rawText,
+              attributes: s.attributes,
+            ),
+        ],
+        source: 'signal',
+        routeId: session,
+        captureReason: reason,
+        started: started,
+        location: location,
+        model: model,
+        elapsedMs: elapsedMs,
+        lighting: lighting,
+        signalArea: [x, y, frame.width, frame.height],
+      );
+    } finally {
+      region?.dispose();
+    }
+  }
+
   Future<Directory> save(
     ui.Image frame,
     List<SignCandidate> signs, {
@@ -112,6 +178,7 @@ class SignSamples {
     String? lighting,
     String? routeId,
     String? captureReason,
+    List<int>? signalArea,
   }) async {
     if (!const {
           'camera',
@@ -119,8 +186,9 @@ class SignSamples {
           'live',
           'diagnostic',
           'route',
+          'signal',
         }.contains(source) ||
-        (source == 'route') != (routeId != null)) {
+        (source == 'route' || source == 'signal') != (routeId != null)) {
       throw ArgumentError.value(source);
     }
     final id = 'frame-${started.microsecondsSinceEpoch}';
@@ -194,6 +262,7 @@ class SignSamples {
           'source': source,
           'routeId': ?routeId,
           'captureReason': ?captureReason,
+          'signalArea': ?signalArea,
           'startedUtc': started.toUtc().toIso8601String(),
           'location': source == 'gallery' ? null : location,
           'model': model,

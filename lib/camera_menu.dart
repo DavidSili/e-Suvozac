@@ -2,16 +2,22 @@ import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'sign_samples.dart';
 import 'vision.dart';
+import 'signal_focus.dart';
 
 enum CameraMode {
   route(
     'Testna ruta',
-    'Do 15 min. Provera na 2 s i pri detekciji. Preskače ponavljanja dok stojiš. Čuva GPS predloge znakova.',
+    'Do 15 min. Provera na 2 s i pri detekciji. Preskače ponavljanja dok stojiš. Čuva GPS predloge i promene semafora.',
     Icons.route,
+  ),
+  signals(
+    'Učenje semafora',
+    'Čuva semafore, promene svetla i prethodne 2 s. Koristi model za semafore.',
+    Icons.traffic,
   ),
   collect(
     'Prepoznavanje i čuvanje',
-    'Čuva ponovljene detekcije i GPS predloge znakova. Za duže vožnje.',
+    'Čuva ponovljene detekcije, GPS predloge znakova i promene semafora.',
     Icons.photo_camera_outlined,
   ),
   preview(
@@ -112,7 +118,10 @@ class TripReport {
       'Prosečno · ${fps.toStringAsFixed(1)} FPS',
       'Sačuvano fotografija · $saved',
       'Zauzeto u ovoj sesiji · ${storageSize(bytes)}',
-      if (skipped > 0) 'Preskočeno ponavljanja · $skipped',
+      if (skipped > 0)
+        mode == CameraMode.signals
+            ? 'Preskočeno zbog zauzetog upisa · $skipped'
+            : 'Preskočeno ponavljanja · $skipped',
       if (failed) 'Čuvanje je prekinuto zbog greške.',
       '',
       'Potvrđene detekcije · $total',
@@ -276,6 +285,7 @@ class CameraMenu extends StatelessWidget {
     required this.change,
     this.initialLayout = CameraLayout.map,
     this.onLayoutChanged,
+    this.onDirectionChanged,
     this.reports = const [],
   });
   final Future<String> model;
@@ -283,6 +293,7 @@ class CameraMenu extends StatelessWidget {
   final VoidCallback change;
   final CameraLayout initialLayout;
   final ValueChanged<CameraLayout>? onLayoutChanged;
+  final ValueChanged<SignalDirection>? onDirectionChanged;
   final List<String> reports;
   @override
   Widget build(BuildContext context) {
@@ -340,6 +351,24 @@ class CameraMenu extends StatelessWidget {
                   onLayoutChanged?.call(value);
                 },
               ),
+            ),
+            DropdownButtonFormField<SignalDirection>(
+              initialValue: SignalDirection.all,
+              isExpanded: true,
+              decoration: const InputDecoration(
+                labelText: 'Semafori · filter za ovu sesiju',
+              ),
+              items: [
+                for (final d in SignalDirection.values)
+                  DropdownMenuItem(value: d, child: Text(d.title)),
+              ],
+              onChanged: (d) {
+                if (d != null) onDirectionChanged?.call(d);
+              },
+            ),
+            const Text(
+              'Opšti semafor se prikazuje zasebno. Kamera ne utvrđuje tvoju traku.',
+              style: TextStyle(fontSize: 12),
             ),
             const SizedBox(height: 10),
             for (final mode in CameraMode.values)

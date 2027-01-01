@@ -313,7 +313,9 @@ class _SampleGalleryState extends State<SampleGallery> {
                                 children: [
                                   Expanded(
                                     child: Text(
-                                      '${data["source"] == "route"
+                                      '${data["source"] == "signal"
+                                          ? "Semafori"
+                                          : data["source"] == "route"
                                           ? "Ruta"
                                           : data["source"] == "diagnostic"
                                           ? "Test"

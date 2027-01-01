@@ -204,10 +204,35 @@ for(const {id,title} of signOptions)$('signFilter').add(new Option(title,id,fals
 function matchesSign(item,code){
   return item.code===code&&item.status!=='rejected'
 }
+const signalReasons={first:'Prvi kadar',change:'Promena svetla',arrow:'Dopunska strelica',before:'Pre promene',after:'Posle promene',redYellow:'Crveno i žuto',waiting:'Stajanje',approach:'Prilazak'}
+function showSignal(f){
+  $('signalStrip').hidden=!f?.signal
+  if(!f?.signal)return
+  const stamp=Date.parse(f.time),s=f.signal
+  const titles=g=>g.signal.items.map(i=>classes.get(i.code)?.title||i.code).join(', ')
+  const reason=g=>signalReasons[g.reason]||'Semafor'
+  txt('signalDetails',[reason(f),s.full?'Ceo kadar':'Isečak',s.speed==null?'Bez brzine':s.speed+' km/h',
+    date(f.time)+'.'+String(stamp%1000).padStart(3,'0'),'Telefon: '+titles(f)].join(' · '))
+  const nearby=frames.filter(g=>g.signal&&g.group===f.group&&Math.abs(Date.parse(g.time)-stamp)<=2000)
+  $('signalTimeline').replaceChildren(...nearby.map(g=>{
+    const diff=Date.parse(g.time)-stamp
+    const b=button(diff?(diff>0?'+':'')+diff+' ms':'Sada',()=>{
+      if(failed)return
+      if(!queue.includes(g)){
+        $('filter').value='signals';$('number').value='';$('signFilter').value=''
+        filter(g.key)
+      }else openFrame(g)
+    })
+    b.classList.toggle('active',g===f)
+    b.title=reason(g)+' · '+titles(g)
+    return b
+  }))
+  $('signalTimeline').querySelector('.active')?.scrollIntoView({block:'nearest',inline:'center'})
+}
 function filteredPool(){
   const group=$('route').value,mode=$('filter').value,q=$('number').value.trim().replace(/^#/,'')
   return frames.filter(f=>(!group||f.group===group)&&matchesFrame(f,q)&&
-    ({drafts:f.revision>0&&!f.complete,review:reviewKeys.has(f.key)&&f.revision>0&&!f.complete,pending:!f.complete,detected:f.detected,empty:!f.detected,done:f.complete,order:true,all:true})[mode])
+    ({signals:!!f.signal,transitions:f.signal&&['change','arrow','redYellow'].includes(f.reason),drafts:f.revision>0&&!f.complete,review:reviewKeys.has(f.key)&&f.revision>0&&!f.complete,pending:!f.complete,detected:f.detected,empty:!f.detected,done:f.complete,order:true,all:true})[mode])
 }
 function updateSignCounts(pool){
   const select=$('signFilter'),counts=new Map()
@@ -236,6 +261,7 @@ async function openFrame(f){
   if(frame&&f!==frame&&$('signFilter').value&&queue.includes(frame))rebuildQueue()
   const id=++generation
   drag=null;frame=f
+  showSignal(f)
   if(!f||finding?.key!==f.key){finding=null;$('finding').hidden=true}
   const code=$('signFilter').value
   selected=f?.items.findIndex(i=>code?matchesSign(i,code):i.status==='pending')??-1
@@ -405,7 +431,7 @@ function render(){
     title.textContent=(i+1)+'. '+(c?.title||'Izaberi vrstu znaka')
     const detail=document.createElement('small')
     detail.textContent=({confirmed:'✓ Potvrđeno',pending:'Za proveru',rejected:'Odbačeno'})[o.status]+
-      (o.model==null?' · Ručno':' · '+['YOLO','D-FINE'][o.model]+' '+Math.round(o.score*100)+'%')
+      (o.model==null?' · Ručno':' · '+['YOLO','D-FINE','Telefon'][o.model]+(o.score==null?'':' '+Math.round(o.score*100)+'%'))
     title.append(detail);b.append(title);return b
   }))
   $('editor').hidden=!item

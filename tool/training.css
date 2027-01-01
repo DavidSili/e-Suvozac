@@ -24,6 +24,10 @@ progress{width:100%;height:7px;accent-color:#018d7d}
 #frames span{flex-shrink:0}
 .done{color:#007e70}.wait{color:#965500}.rejected{text-decoration:line-through;opacity:.65}
 section{background:#142837;color:white}
+#signalStrip{padding:7px 12px;background:#213d4d;font-size:12px}
+#signalTimeline{display:flex;gap:4px;overflow-x:auto;padding-top:5px}
+#signalTimeline button{white-space:nowrap;font-size:11px;padding:4px 7px}
+#signalTimeline button.active{background:#50e1c0;color:#102838}
 section nav,footer{padding:10px 12px;flex-wrap:wrap}
 section nav button{color:white;background:#243f52;border:1px solid #375164;padding:6px 11px}
 #title{margin-right:auto}

@@ -13,6 +13,9 @@ import 'vision.dart';
 import 'sign_samples.dart';
 import 'sign_proposal.dart';
 import 'sign_position.dart';
+import 'signal_focus.dart';
+import 'signal_capture.dart';
+import 'signal_cycles.dart';
 import 'collection_stats.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -25,6 +28,8 @@ class LiveSigns extends StatefulWidget {
     required this.location,
     required this.onLimit,
     required this.onProposals,
+    required this.signalSite,
+    required this.onSignals,
     required this.map,
     required this.onCameraOnly,
   });
@@ -32,6 +37,14 @@ class LiveSigns extends StatefulWidget {
   final Widget map;
   final ValueChanged<int?> onLimit;
   final ValueChanged<List<SignProposal>> onProposals;
+  final SignalSite? Function() signalSite;
+  final void Function(
+    String,
+    SignalSite?,
+    DateTime,
+    Map<SignalDirection, String>,
+  )
+  onSignals;
   final SampleLocation? Function() location;
   @override
   LiveSignsState createState() => LiveSignsState();
@@ -73,11 +86,14 @@ class LiveSignsState extends State<LiveSigns> with WidgetsBindingObserver {
   List<SignCandidate> candidates = [];
   DetectionTracker tracker = DetectionTracker();
   List<ConfirmedSign> confirmed = [];
+  SignalDirection direction = SignalDirection.all;
+  SignalFocus focus = SignalFocus.empty;
   Timer? expiry;
   TripReport? report;
   bool saveFailed = false;
   int generation = 0;
   String? mappingSession;
+  SignalCapture? signalCapture;
   final firstSight = Expando<SignProposal>();
   bool foreground = true;
 
@@ -123,6 +139,7 @@ class LiveSignsState extends State<LiveSigns> with WidgetsBindingObserver {
     candidates = [];
     expiry?.cancel();
     confirmed = [];
+    focus = SignalFocus.empty;
     tracker = DetectionTracker();
     if (!disposing && mounted && active != null) {
       widget.onCameraOnly(false);
@@ -188,6 +205,15 @@ class LiveSignsState extends State<LiveSigns> with WidgetsBindingObserver {
       debugPrint('Camera dispose: $e');
     }
     await processing;
+    final capture = signalCapture;
+    if (capture != null) {
+      await capture.close();
+      saved = capture.saved;
+      storedBytes = capture.bytes;
+      skipped = capture.dropped;
+      saveFailed = capture.failed;
+      signalCapture = null;
+    }
     if (model != Detector.basic) await Detector.release();
     if (store != null && collectionClock.elapsedMilliseconds > 0) {
       try {
@@ -209,10 +235,12 @@ class LiveSignsState extends State<LiveSigns> with WidgetsBindingObserver {
     if (!mounted || !foreground) return;
     final title = cameraModelName(settings);
     final usage = cameraUsage();
+    var selectedDirection = SignalDirection.all;
     final choice = await showDialog<Object>(
       context: context,
       builder: (ctx) => CameraMenu(
         initialLayout: CameraLayout.read(settings),
+        onDirectionChanged: (d) => selectedDirection = d,
         onLayoutChanged: (value) => unawaited(value.save(settings)),
         model: title,
         usage: usage,
@@ -240,7 +268,11 @@ class LiveSignsState extends State<LiveSigns> with WidgetsBindingObserver {
       return;
     }
     final session = ++generation;
-    mappingSession = mode == CameraMode.route || mode == CameraMode.collect
+    direction = selectedDirection;
+    mappingSession =
+        mode == CameraMode.route ||
+            mode == CameraMode.collect ||
+            mode == CameraMode.signals
         ? DateTime.now().toUtc().toIso8601String()
         : null;
     preferences = settings;
@@ -278,6 +310,10 @@ class LiveSignsState extends State<LiveSigns> with WidgetsBindingObserver {
       collecting = save;
       final prefs = settings;
       model = Detector.selected(prefs);
+      if (mode == CameraMode.signals && model == Detector.basic) {
+        notify('Za učenje semafora izaberi YOLO model umesto krugova i OCR-a.');
+        return;
+      }
       if (!await model.installed()) {
         notify('Izaberi dostupan detektor u Podešavanjima.');
         return;
@@ -286,7 +322,9 @@ class LiveSignsState extends State<LiveSigns> with WidgetsBindingObserver {
       skipped = 0;
       if (save) {
         store = await SignSamples.open();
-        if (!periodic && (prefs.getBool(filterKey) ?? true)) {
+        if (mode != CameraMode.signals &&
+            !periodic &&
+            (prefs.getBool(filterKey) ?? true)) {
           seen = await SeenSigns.load(store!, model: model.version);
         }
         if (!mounted || generation != session || !foreground) return;
@@ -317,6 +355,16 @@ class LiveSignsState extends State<LiveSigns> with WidgetsBindingObserver {
       });
       if (!mounted || generation != session || !foreground) return;
       report = TripReport(detectorTitle(model), mode);
+      if (mode == CameraMode.signals) {
+        signalCapture = SignalCapture(store!, mappingSession!, model.version, () {
+          if (mounted && generation == session) {
+            collecting = false;
+            notify(
+              'Čuvanje semafora je prekinuto. Proveri zbirku i slobodan prostor.',
+            );
+          }
+        });
+      }
       saveFailed = false;
       camera = controller;
       widget.onCameraOnly(layout == CameraLayout.camera);
@@ -356,6 +404,7 @@ class LiveSignsState extends State<LiveSigns> with WidgetsBindingObserver {
   ) async {
     final started = DateTime.now();
     final location = collecting ? widget.location() : null;
+    final site = location == null ? null : widget.signalSite();
     final timer = Stopwatch()..start();
     ui.Image? photo;
     try {
@@ -427,7 +476,20 @@ class LiveSignsState extends State<LiveSigns> with WidgetsBindingObserver {
       );
       final reading = cameraSpeedReading(results, stable);
       final trip = mappingSession;
-      if (trip != null && location != null && stable.isNotEmpty) {
+      final lights = SignalFocus.select(
+        results,
+        stable.map((s) => s.sign),
+        frame.width,
+        frame.height,
+        SignalDirection.all,
+      );
+      if (trip != null && collecting) {
+        widget.onSignals(trip, site, started, lights.phases);
+      }
+      if (signalCapture == null &&
+          trip != null &&
+          location != null &&
+          stable.isNotEmpty) {
         final proposals = <SignProposal>[];
         for (final hit in stable) {
           if (hit.sign.code == 'RS:II-30' && reading.clear) continue;
@@ -458,15 +520,39 @@ class LiveSignsState extends State<LiveSigns> with WidgetsBindingObserver {
       }
       if (reading.clear || reading.speed != null) widget.onLimit(reading.speed);
       report?.record(
-        stable.where((s) => s.fresh).map((s) => s.sign),
+        stable
+            .where(
+              (s) =>
+                  s.fresh && (signalCapture == null || isSignal(s.sign.code)),
+            )
+            .map((s) => s.sign),
         elapsedMs: now,
-        hasCandidates: results.isNotEmpty,
-        hasConfirmation: stable.isNotEmpty,
+        hasCandidates: signalCapture == null
+            ? results.isNotEmpty
+            : results.any((s) => isSignal(s.code)),
+        hasConfirmation: signalCapture == null
+            ? stable.isNotEmpty
+            : stable.any((s) => isSignal(s.sign.code)),
       );
       elapsed = timer.elapsedMilliseconds;
+      final capture = signalCapture;
+      if (capture != null) {
+        capture.add(
+          now,
+          photo,
+          results,
+          lights,
+          started,
+          location,
+          elapsed,
+          results.any((s) => isSignal(s.code)) ? lighting(frame.pixels) : '',
+        );
+        saved = capture.saved;
+      }
       final diagnostic = periodic && routeId == null;
       final newSign =
           collecting &&
+          capture == null &&
           !diagnostic &&
           stable.any((s) => s.fresh) &&
           scenes.hasNewSign(stable.map((s) => s.sign));
@@ -478,6 +564,7 @@ class LiveSignsState extends State<LiveSigns> with WidgetsBindingObserver {
             )
           : null;
       if (collecting &&
+          capture == null &&
           (routeId != null
               ? reason != null
               : periodic
@@ -537,12 +624,22 @@ class LiveSignsState extends State<LiveSigns> with WidgetsBindingObserver {
         frames++;
         candidates = results;
         confirmed = stable;
+        focus = direction == SignalDirection.all
+            ? lights
+            : SignalFocus.select(
+                results,
+                stable.map((s) => s.sign),
+                frame.width,
+                frame.height,
+                direction,
+              );
         expiry?.cancel();
         if (results.isNotEmpty) {
           expiry = Timer(const Duration(milliseconds: 1200), () {
             if (mounted && generation == session) {
               setState(() {
                 confirmed = [];
+                focus = SignalFocus.empty;
                 candidates = [];
               });
             }
@@ -583,7 +680,11 @@ class LiveSignsState extends State<LiveSigns> with WidgetsBindingObserver {
                       child: DecoratedBox(
                         decoration: BoxDecoration(
                           border: Border.all(
-                            color: confirmed.any((s) => s.sign == c)
+                            color: focus.highlight.contains(c)
+                                ? Colors.lightBlueAccent
+                                : isSignal(c.code)
+                                ? Colors.white54
+                                : confirmed.any((s) => s.sign == c)
                                 ? Colors.tealAccent
                                 : Colors.amber,
                             width: 7,
@@ -595,9 +696,13 @@ class LiveSignsState extends State<LiveSigns> with WidgetsBindingObserver {
               ),
             ),
           );
+    final filterLabel = direction == SignalDirection.all
+        ? ''
+        : ' · Semafori: ${direction.title}';
     final details =
-        '${fps.toStringAsFixed(1)} FPS · $elapsed ms · potvrđeno: ${confirmed.length}';
+        '${fps.toStringAsFixed(1)} FPS · $elapsed ms · potvrđeno: ${confirmed.length}$filterLabel';
     final labels = confirmed
+        .where((s) => !isSignal(s.sign.code))
         .take(2)
         .map((s) => '${description(s.sign)}${s.approaching ? " · bliže" : ""}');
     final activeLayout = on ? layout : CameraLayout.map;
@@ -652,12 +757,14 @@ class LiveSignsState extends State<LiveSigns> with WidgetsBindingObserver {
                           ),
                           child: Text(
                             [
+                              if (focus.labels.isNotEmpty)
+                                focus.labels.join('  •  '),
                               collecting
                                   ? 'Sačuvano: $saved · $details'
                                   : details,
                               ...labels,
                             ].join('\n'),
-                            maxLines: 3,
+                            maxLines: focus.labels.isEmpty ? 3 : 5,
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
                               color: Colors.white,
@@ -714,7 +821,9 @@ class LiveSignsState extends State<LiveSigns> with WidgetsBindingObserver {
                               picker,
                               Text(
                                 collecting
-                                    ? '${routeId != null
+                                    ? '${signalCapture != null
+                                          ? "Semafori"
+                                          : routeId != null
                                           ? "Ruta"
                                           : periodic
                                           ? "Test"
@@ -748,6 +857,7 @@ class LiveSignsState extends State<LiveSigns> with WidgetsBindingObserver {
                               child: Text(
                                 [
                                   '${model.title} · $details',
+                                  ...focus.labels,
                                   ...labels,
                                 ].join('\n'),
                                 style: const TextStyle(

@@ -20,6 +20,11 @@ import 'road_mark.dart';
 import 'sign_proposal.dart';
 import 'proposal_review.dart';
 import 'approach.dart';
+import 'drive_alerts.dart';
+import 'signal_cycles.dart';
+import 'signal_focus.dart';
+import 'signal_history_view.dart';
+import 'signal_panel.dart';
 import 'road_limits.dart';
 import 'settlements.dart';
 import 'restrictions.dart';
@@ -290,10 +295,57 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
   }
 
   JunctionIndex? junctions;
+  final signalApproach = SignalApproach();
+  SignalSite? signalSite;
+  final signalHistory = SignalHistory();
+  LatLng? inspectedSignal;
+  Set<LatLng> signalPoints = {};
+  void updateSignalPoints() {
+    if (!mounted) return;
+    final next = signalHistory.events.map((e) => e.site.point).toSet();
+    if (next.length == signalPoints.length && next.containsAll(signalPoints)) {
+      return;
+    }
+    setState(() => signalPoints = next);
+  }
+
+  void openSignal(LatLng point) {
+    showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (_) => SignalPanel(signalHistory, point),
+    );
+  }
+
+  bool signalReady = false;
+  static const signalKey = 'signalHistory.v1';
+  Future<void> signalWrites = Future.value();
+
+  void persistSignals() {
+    final data = jsonEncode(signalHistory.events);
+    signalWrites = signalWrites
+        .then((_) => prefs.setString(signalKey, data))
+        .catchError((Object _) => message('Istorija semafora nije sačuvana.'));
+  }
+
+  void recordSignals(
+    String session,
+    SignalSite? site,
+    DateTime time,
+    Map<SignalDirection, String> phases,
+  ) {
+    if (signalReady && signalHistory.record(session, site, time, phases)) {
+      updateSignalPoints();
+      persistSignals();
+    }
+  }
+
   final restrictions = Restrictions();
   final warning = OverspeedWarning();
   final approach = ApproachTracker();
   bool sound = true;
+  AlertMode alertMode = AlertMode.off;
+  final driveAlerts = DriveAlerts();
   static const alertChannel = MethodChannel('rs.esuvozac/alerts');
 
   int? effectiveSpeed(DateTime now) {
@@ -313,6 +365,20 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
       await alertChannel.invokeMethod<void>('overspeed');
     } on PlatformException catch (e) {
       debugPrint('Zvuk upozorenja: $e');
+    }
+  }
+
+  Future<bool> playApproach(AlertMode mode, String text) async {
+    if (mode == AlertMode.off) return false;
+    try {
+      return await alertChannel.invokeMethod<bool>('approach', {
+            'voice': mode == AlertMode.voice,
+            'text': text,
+          }) ??
+          false;
+    } on PlatformException catch (e) {
+      debugPrint('Upozorenje na prilazak: $e');
+      return false;
     }
   }
 
@@ -394,6 +460,15 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
 
   Future<void> restore() async {
     try {
+      final data = jsonDecode(await prefs.getString(signalKey) ?? '[]') as List;
+      final loaded = data.map((e) => SignalEvent.fromJson(e)).toList();
+      signalHistory.events.addAll(loaded);
+      updateSignalPoints();
+      signalReady = true;
+    } catch (_) {
+      message('Istorija semafora nije učitana. Beleženje je isključeno.');
+    }
+    try {
       final dismissed = await prefs.getBool(hintKey) ?? false;
       if (mounted) setState(() => showHint = !dismissed);
     } catch (_) {
@@ -402,6 +477,11 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
     try {
       final km = await prefs.getDouble(radiusKey);
       sound = await prefs.getBool('overspeedSound') ?? true;
+      final savedMode = await prefs.getString('approachMode');
+      alertMode = AlertMode.values.firstWhere(
+        (m) => m.name == savedMode,
+        orElse: () => AlertMode.off,
+      );
       if (km != null && km.isFinite && km > 0) tracker.radiusKm = km;
     } catch (_) {
       message('Koristi se podrazumevani prag od 2 km.');
@@ -501,6 +581,8 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
     tracker.resetMotion();
     approach.reset();
     roadCourse.reset();
+    signalApproach.reset();
+    signalSite = null;
     roadTrack.reset();
     settlements?.reset();
     restrictions.reset();
@@ -615,6 +697,14 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
                     ? pos.heading
                     : course;
                 fixAccuracy = pos.accuracy;
+                signalSite = signalApproach.locate(
+                  junctions?.near(here!) ?? const <Junction>[],
+                  here!,
+                  pos.timestamp,
+                  pos.accuracy,
+                  pos.speed,
+                  heading,
+                );
                 approach.update(
                   marks,
                   here!,
@@ -635,6 +725,20 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
                   ) &&
                   sound) {
                 playWarning();
+              } else if (alertMode != AlertMode.off &&
+                  WidgetsBinding.instance.lifecycleState ==
+                      AppLifecycleState.resumed &&
+                  age.inMilliseconds >= 0 &&
+                  age.inMilliseconds <= 2000 &&
+                  pos.accuracy <= 15) {
+                final text = driveAlerts.next(
+                  approach.alerts,
+                  here!,
+                  pos.timestamp,
+                  speed,
+                  heading,
+                );
+                if (text != null) unawaited(playApproach(alertMode, text));
               }
               animateFix(pos);
             },
@@ -822,11 +926,15 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
     await liveKey.currentState?.stop();
     if (!mounted) return;
     var newSound = sound;
+    var newMode = alertMode;
     final km = await showDialog<double>(
       context: context,
       builder: (_) => SchoolSettings(
         tracker.radiusKm,
         sound: sound,
+        mode: alertMode,
+        onModeSaved: (mode) => newMode = mode,
+        onPreview: playApproach,
         location: sampleLocation,
         onSoundSaved: (value) => newSound = value,
       ),
@@ -835,10 +943,12 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
     try {
       await prefs.setDouble(radiusKey, km);
       await prefs.setBool('overspeedSound', newSound);
+      await prefs.setString('approachMode', newMode.name);
       if (mounted) {
         setState(() {
           tracker.radiusKm = km;
           sound = newSound;
+          alertMode = newMode;
         });
       }
     } catch (_) {
@@ -857,6 +967,17 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
         child: ListView(
           shrinkWrap: true,
           children: [
+            ListTile(
+              leading: const Icon(Icons.traffic),
+              title: const Text('Ciklusi semafora'),
+              subtitle: Text(
+                signalReady
+                    ? 'Zapisi: ${signalHistory.events.length} · Pregled zaustavlja kameru'
+                    : 'Istorija nije dostupna',
+              ),
+              enabled: signalReady,
+              onTap: () => Navigator.pop(ctx, signalHistory),
+            ),
             if (proposals.isNotEmpty)
               const ListTile(
                 title: Text('Predlozi kamere · pregledaj dok si parkiran'),
@@ -895,6 +1016,33 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
     if (!mounted) return;
     if (selected is SignProposal) await reviewProposal(selected);
     if (selected is RoadMark) await inspect(selected);
+    if (selected is SignalHistory) {
+      await liveKey.currentState?.stop();
+      if (!mounted) return;
+      final point = await Navigator.push<LatLng>(
+        context,
+        MaterialPageRoute(
+          builder: (_) => SignalHistoryView(
+            signalHistory,
+            onDelete: (key) {
+              signalHistory.remove(key);
+              updateSignalPoints();
+              if (mounted && inspectedSignal == key.site.point) {
+                setState(() => inspectedSignal = null);
+              }
+              persistSignals();
+            },
+          ),
+        ),
+      );
+      if (point != null && mounted) {
+        setState(() {
+          tracking.setEnabled(false);
+          inspectedSignal = point;
+        });
+        map.move(point, 18);
+      }
+    }
   }
 
   @override
@@ -1072,6 +1220,14 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
             Expanded(
               child: LiveSigns(
                 key: liveKey,
+                signalSite: () {
+                  if (lastFix == null) return null;
+                  final age = DateTime.now().difference(lastFix!);
+                  return age.isNegative || age > const Duration(seconds: 3)
+                      ? null
+                      : signalSite;
+                },
+                onSignals: recordSignals,
                 onProposals: observeSigns,
                 onLimit: (value) {
                   if (mounted && cameraLimit != value) {
@@ -1143,6 +1299,28 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
                     ),
                     MarkerLayer(
                       markers: [
+                        for (final point in signalPoints)
+                          Marker(
+                            point: point,
+                            rotate: true,
+                            width: 44,
+                            height: 44,
+                            child: Tooltip(
+                              message: 'Semafori · opažanja i procena',
+                              child: GestureDetector(
+                                onTap: () => openSignal(point),
+                                child: CircleAvatar(
+                                  backgroundColor: point == inspectedSignal
+                                      ? Colors.indigo
+                                      : Colors.blueGrey,
+                                  child: const Icon(
+                                    Icons.traffic,
+                                    color: Colors.white,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
                         for (final p in proposals)
                           Marker(
                             point: p.point,

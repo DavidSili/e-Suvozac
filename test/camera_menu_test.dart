@@ -1,4 +1,5 @@
 import 'package:e_suvozac/camera_menu.dart';
+import 'package:e_suvozac/signal_focus.dart';
 import 'package:e_suvozac/live_signs.dart';
 import 'package:e_suvozac/sign_samples.dart';
 import 'package:material_ui/material_ui.dart';
@@ -105,6 +106,7 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
     CameraMode? selected;
+    var direction = SignalDirection.all;
     var layout = CameraLayout.map;
     await tester.pumpWidget(
       MaterialApp(
@@ -115,6 +117,7 @@ void main() {
                 selected = await showDialog<CameraMode>(
                   context: context,
                   builder: (_) => CameraMenu(
+                    onDirectionChanged: (d) => direction = d,
                     onLayoutChanged: (value) => layout = value,
                     model: Future.value('Moj model · abc'),
                     usage: Future.value((gib, 2 * gib)),
@@ -164,6 +167,13 @@ void main() {
     await tester.pumpAndSettle();
     expect(layout, CameraLayout.split);
     expect(find.text('Kamera i mapa 50/50'), findsOneWidget);
+    final filter = find.byType(DropdownButtonFormField<SignalDirection>);
+    await tester.ensureVisible(filter);
+    await tester.tap(filter);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Pravo').last);
+    await tester.pumpAndSettle();
+    expect(direction, SignalDirection.straight);
     await tester.ensureVisible(find.text('Testna ruta'));
     await tester.tap(find.text('Testna ruta'));
     await tester.pumpAndSettle();

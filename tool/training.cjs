@@ -56,9 +56,25 @@ async function eachFrame(file,callback,metadataOnly=false){
   } finally {archive.close()}
 }
 
-function proposals(hits){
+function signalInfo(s){
+  if(s.source!=='signal')return undefined
+  const {classes}=currentCatalog(),items=[]
+  for(const sign of (Array.isArray(s.signs)?s.signs:[]).slice(0,100)){
+    const box=sign?.box,p=sign?.prediction,code=p?.code
+    if(!classes.has(code)||!(/SIGNAL|^GREEN_ARROW_|^TRAFFIC_LIGHT$/.test(code))||
+      !Array.isArray(box)||box.length!==4||!box.every(Number.isFinite))continue
+    const [x,y,w,h]=box
+    if(x<0||y<0||w<1||h<1||x+w>s.width||y+h>s.height)continue
+    const score=p.confidence??p.attributes?.originalConfidence
+    items.push({box,code,status:'pending',model:2,score:Number.isFinite(score)?score:null})
+  }
+  const speed=s.location?.speedKmh
+  return {items,speed:Number.isFinite(speed)&&speed>=0?speed:null,
+    full:['first','change','arrow'].includes(s.captureReason)}
+}
+function proposals(hits,signal){
   const {classes}=currentCatalog()
-  const items=[]
+  const items=structuredClone(signal?.items||[])
   for(const [model,list] of hits.entries()){
     for(const hit of list){
       if(hit.score<.4||items.some(a=>overlaps(a.box,hit.box)))continue
@@ -80,7 +96,7 @@ function validate(frame,data){
     if(!Array.isArray(box)||box.length!==4||!box.every(Number.isFinite))throw Error('Neispravan okvir.')
     const [x,y,w,h]=box
     if(x<0||y<0||w<1||h<1||x+w>frame.width+.001||y+h>frame.height+.001)throw Error('Okvir izlazi iz slike.')
-    return {code,status,box,value:String(item.value??'').slice(0,120),model:[0,1].includes(item.model)?item.model:null,
+    return {code,status,box,value:String(item.value??'').slice(0,120),model:[0,1,2].includes(item.model)?item.model:null,
       score:Number.isFinite(item.score)?item.score:null}
   })
   return {items,complete:data.complete===true,revision:frame.revision+1}
@@ -154,7 +170,7 @@ function createTraining({sessions,models,detect,base=path.join(tools,'training')
   const quality=qualityReader({base,inbox,sharp,eachFrame,write,read,assignSplits})
   function register(frame){
     const review=file('reviews',frame.key)
-    const draft=fs.existsSync(review)?read(review):{items:proposals(frame.hits||[]),revision:0,complete:false}
+    const draft=fs.existsSync(review)?read(review):{items:proposals(frame.hits||[],frame.signal),revision:0,complete:false}
     frames.set(frame.key,{...frame,...draft,batch:batchFor(frame.archive)})
   }
   for(const name of fs.readdirSync(path.join(base,'frames')).sort()){
@@ -185,14 +201,15 @@ function createTraining({sessions,models,detect,base=path.join(tools,'training')
     const cache=path.join(inbox,stem.replace(/^e-Suvozac-/i,'pregled-'))
     await eachFrame(archive,async(s,bytes,index,total)=>{
       state.progress=name+' · '+index+' / '+total
-      const key=hash(bytes)
+      // Equal pixels at different times are distinct observations in a light sequence.
+      const key=s.source==='signal'?hash(s.id+':'+hash(bytes)):hash(bytes)
       if(frames.has(key))return
       const ext=path.extname(s.image),meta=await sharp(bytes,{limitInputPixels:32e6}).metadata()
       if(meta.width!==s.width||meta.height!==s.height||!['jpeg','png'].includes(meta.format))
         throw Error('Neispravna slika '+s.id)
       const group=s.routeId?'route-'+s.routeId:'other-'+String(s.startedUtc).slice(0,10)
       const frame={key,id:s.id,number:index,group,archive:name,ext,width:s.width,height:s.height,
-        time:s.startedUtc,source:s.source,lighting:s.lighting,reason:s.captureReason,gps:coordinates(s.location)}
+        time:s.startedUtc,source:s.source,lighting:s.lighting,reason:s.captureReason,gps:coordinates(s.location),signal:signalInfo(s)}
       const cached=path.join(cache,s.id+'.json')
       const old=path.join(inbox,stem,s.id,s.image)
       if(fs.existsSync(cached)&&fs.existsSync(old)&&hash(await io.readFile(old))===key){
@@ -238,12 +255,12 @@ function createTraining({sessions,models,detect,base=path.join(tools,'training')
     if(req.method==='GET'){
       if(action==='status')return send({...state,total:frames.size,pending:[...frames.values()].filter(f=>!f.hits).length})
       if(action==='quality')return send(await quality(frames.values()))
-      if(action==='list')return send([...frames.values()].filter(f=>f.hits).map(({hits,gps,...rest})=>({...rest,detected:hits.some(l=>l.some(h=>h.score>=.4))})))
+      if(action==='list')return send([...frames.values()].filter(f=>f.hits).map(({hits,gps,...rest})=>({...rest,detected:!!rest.signal?.items.length||hits.some(l=>l.some(h=>h.score>=.4))})))
       if(action==='image'&&frame){
         res.setHeader('Content-Type',frame.ext==='.jpg'?'image/jpeg':'image/png')
         return res.end(await io.readFile(file('images',key,frame.ext)))
       }
-      if(action==='suggestions'&&frame)return send(proposals(frame.hits))
+      if(action==='suggestions'&&frame)return send(proposals(frame.hits,frame.signal))
     }
     if(req.method==='POST'){
       if(action==='scan'){scan();return send({ok:true})}
@@ -269,4 +286,4 @@ function createTraining({sessions,models,detect,base=path.join(tools,'training')
   }
   return {handle,scan}
 }
-module.exports={createTraining,assignSplits,validate,proposals,exportSet}
+module.exports={createTraining,assignSplits,validate,proposals,exportSet,signalInfo}

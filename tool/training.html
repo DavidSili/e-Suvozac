@@ -13,7 +13,10 @@
 <button id="scan">↻ Uvezi ZIP iz /temp/</button><small id="importInfo"></small>
 <select id="route" aria-label="Vožnja"><option value="">Sve vožnje</option></select>
 <select id="filter" aria-label="Prikaz kadrova">
-<option value="all">Prvo sa detekcijama</option><option value="drafts">Svi nacrti</option><option value="pending">Nezavršeni</option><option value="detected">Sa detekcijama</option><option value="empty">Bez detekcija</option><option value="done">Završeni</option><option value="order">Hronološki</option>
+<option value="all">Prvo sa detekcijama</option>
+<option value="signals">Semafori · sve po vremenu</option>
+<option value="transitions">Semafori · samo promene</option>
+<option value="drafts">Svi nacrti</option><option value="pending">Nezavršeni</option><option value="detected">Sa detekcijama</option><option value="empty">Bez detekcija</option><option value="done">Završeni</option><option value="order">Hronološki</option>
 </select>
 <select id="signFilter" aria-label="Filtriraj po znaku" title="Potvrđene oznake i predlozi, bez odbačenih">
 <option value="">Svi znakovi</option>
@@ -24,6 +27,7 @@
 <section>
 <nav><button id="prev" title="Prethodni (←)">←</button><button id="next" title="Sledeći (→)">→</button><b id="title">Učitavam…</b>
 <button id="minus">−</button><button id="reset" title="Cela slika">100%</button><button id="plus">+</button></nav>
+<div id="signalStrip" hidden><div id="signalDetails"></div><div id="signalTimeline"></div></div>
 <div id="stage"><canvas id="photo"></canvas><div id="empty">Učitavam kolekciju…</div></div>
 <footer><small id="meta"></small><small id="saveState" role="status"></small></footer>
 </section>

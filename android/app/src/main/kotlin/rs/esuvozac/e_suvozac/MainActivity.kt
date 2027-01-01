@@ -7,6 +7,8 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 import android.media.AudioManager
 import android.media.ToneGenerator
+import android.speech.tts.TextToSpeech
+import android.speech.tts.TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED
 import android.os.Handler
 import android.os.Looper
 import io.flutter.embedding.engine.FlutterEngine
@@ -19,18 +21,82 @@ import kotlin.math.abs
 import kotlin.math.sign
 
 class MainActivity : FlutterActivity() {
+    private val audioHandler = Handler(Looper.getMainLooper())
+    private var speech: TextToSpeech? = null
+    private var active = false
+    private var pendingSpeech: ((Boolean) -> Unit)? = null
+    private val speechTimeout = Runnable { pendingSpeech?.invoke(false) }
+
+    private fun approachTone(): Boolean = try {
+        val tone = ToneGenerator(AudioManager.STREAM_MUSIC, 65)
+        audioHandler.postDelayed({ tone.release() }, 450)
+        tone.startTone(ToneGenerator.TONE_PROP_BEEP, 250)
+    } catch (_: RuntimeException) { false }
+
+    private fun announce(text: String, result: MethodChannel.Result) {
+        fun play() {
+            val spoken = active && runCatching {
+                speech?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "approach") == TextToSpeech.SUCCESS
+            }.getOrDefault(false)
+            if (active && !spoken) approachTone()
+            result.success(spoken)
+        }
+        if (pendingSpeech != null) {
+            result.success(false)
+            return
+        }
+        if (speech != null) return play()
+        pendingSpeech = { ready ->
+            pendingSpeech = null
+            audioHandler.removeCallbacks(speechTimeout)
+            if (!ready) {
+                speech?.shutdown()
+                speech = null
+            }
+            play()
+        }
+        audioHandler.postDelayed(speechTimeout, 2500)
+        try {
+            val request = pendingSpeech
+            speech = TextToSpeech(applicationContext) { status ->
+                audioHandler.post {
+                    if (request !== pendingSpeech) return@post
+                    val ready = status == TextToSpeech.SUCCESS && runCatching {
+                        val engine = checkNotNull(speech)
+                        val voice = engine.voices.firstOrNull {
+                            it.locale.language == "sr" && !it.isNetworkConnectionRequired &&
+                                KEY_FEATURE_NOT_INSTALLED !in it.features.orEmpty()
+                        } ?: return@runCatching false
+                        engine.setVoice(voice) == TextToSpeech.SUCCESS
+                    }.getOrDefault(false)
+                    request?.invoke(ready)
+                }
+            }
+        } catch (_: RuntimeException) {
+            pendingSpeech?.invoke(false)
+        }
+    }
+
     override fun onResume() {
         super.onResume()
+        active = true
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     }
 
     override fun onPause() {
+        active = false
+        pendingSpeech?.invoke(false)
+        speech?.stop()
         window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         super.onPause()
     }
 
     private var detector: SignDetector? = null
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        active = false
+        pendingSpeech?.invoke(false)
+        speech?.shutdown()
+        speech = null
         detector?.close()
         detector = null
         super.cleanUpFlutterEngine(flutterEngine)
@@ -164,7 +230,12 @@ class MainActivity : FlutterActivity() {
             }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "rs.esuvozac/alerts")
             .setMethodCallHandler { call, result ->
-                if (call.method != "overspeed") {
+                if (call.method == "approach") {
+                    if (!active) result.success(false)
+                    else if (call.argument<Boolean>("voice") == true) {
+                        announce(call.argument<String>("text").orEmpty(), result)
+                    } else result.success(approachTone())
+                } else if (call.method != "overspeed") {
                     result.notImplemented()
                 } else {
                     try {

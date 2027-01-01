@@ -6,6 +6,47 @@ const {assignSplits,validate,proposals,exportSet}=require('./training.cjs')
 const {classes}=require('./catalog.js')
 
 const defaults={width:100,height:200,revision:0}
+test('ZIP za semafore zadržava vreme, režim i izvorne predloge telefona',async()=>{
+  const Zip=require('../.tools/yolotest/node_modules/adm-zip')
+  const sharp=require('../.tools/yolotest/node_modules/sharp')
+  const {createTraining}=require('./training.cjs')
+  const tmp=fs.mkdtempDisposableSync(path.join(__dirname,'../.tools/signal-test-'))
+  try{
+    const archive=new Zip()
+    const image=await sharp({create:{width:100,height:200,channels:3,background:'black'}}).jpeg().toBuffer()
+    const routeId='2027-01-01T12:00:00.000Z'
+    for(const [i,reason] of ['before','change'].entries()){
+      const id='frame-'+(1000+i)
+      archive.addFile(id+'/frame.jpg',image)
+      archive.addFile(id+'/sample.json',Buffer.from(JSON.stringify({
+        ...defaults,id,routeId,image:'frame.jpg',source:'signal',captureReason:reason,
+        startedUtc:new Date(Date.parse(routeId)+i*250).toISOString(),location:{speedKmh:0},
+        signs:[{box:[10,20,10,30],prediction:{code:'RED_SIGNAL',confidence:.88}},
+          {box:[90,50,35,25],prediction:{code:'GREEN_SIGNAL'}}]
+      })))
+    }
+    archive.writeZip(path.join(tmp.path,'e-Suvozac-semafori.zip'))
+    const lab=createTraining({base:path.join(tmp.path,'lab'),inbox:tmp.path,models:[],sessions:[]})
+    await lab.scan()
+    const list=async()=>{
+      let rows
+      await lab.handle({method:'GET',url:'/training/list'},{setHeader(){},end(data){rows=JSON.parse(data)}})
+      return rows
+    }
+    const rows=await list()
+    assert.equal(rows.length,2)
+    assert.equal(rows[0].group,'route-'+routeId)
+    assert.equal(rows[1].signal.full,true)
+    assert.equal(rows[0].signal.speed,0)
+    assert.equal(rows[0].items.length,1)
+    assert.equal(rows[0].items[0].model,2)
+    assert.equal(rows[0].items[0].status,'pending')
+    assert.equal(validate(rows[0],{items:rows[0].items,complete:false}).items[0].model,2)
+    assert.equal(rows[0].detected,true)
+    await lab.scan()
+    assert.equal((await list()).length,2)
+  }finally{tmp.remove()}
+})
 test('Kadar #1 - 460 prihvata horizontalnu strelicu kao nacrt i završen kadar',()=>{
   for(const code of ['ONE_WAY_LEFT','ONE_WAY_RIGHT','TAXI_STOP']){
     const frame={width:720,height:1280,revision:1}

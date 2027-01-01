@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 import 'dart:ui';
 import 'sign_samples.dart';
+import 'signal_focus.dart';
 
 typedef ConfirmedSign = ({
   SignCandidate sign,
@@ -35,17 +36,12 @@ typedef ConfirmedSign = ({
   return (clear: values.length > 1, speed: null);
 }
 
-bool _light(String code) =>
-    code.contains('SIGNAL') ||
-    code.startsWith('GREEN_ARROW') ||
-    code == 'TRAFFIC_LIGHT';
-
 bool _usable(SignCandidate c) {
   final code = c.code;
   if (c.box.isEmpty || code == 'UNKNOWN') return false;
   final ratio = c.box.width / c.box.height;
   // Only filter narrow profiles for shapes with known frontal proportions.
-  if (_light(code) && ratio < .18) return false;
+  if (isSignal(code) && ratio < .18) return false;
   if (const {
         'STOP',
         'RS:II-30',
@@ -63,7 +59,7 @@ bool _usable(SignCandidate c) {
   if (confidence == null) return code == 'STOP' || code == 'RS:II-30';
   final threshold = code.startsWith('GREEN_')
       ? .60
-      : _light(code)
+      : isSignal(code)
       ? .50
       : code == 'RS:II-30' || code.startsWith('SCHOOL')
       ? .55
@@ -88,7 +84,10 @@ class _Track {
   }
 
   ConfirmedSign? observe(SignCandidate c, int now) {
-    final key = '${c.code}/${c.attributes["kmh"] ?? ""}';
+    final source = c.attributes['colorCheck'] == true
+        ? c.attributes['originalCode']
+        : null;
+    final key = '${c.code}/${c.attributes["kmh"] ?? ""}/${source ?? ""}';
     if (now - last > 900 || reading != key) miss();
     reading = key;
     last = now;
@@ -129,7 +128,7 @@ class DetectionTracker {
     final pairs = <({double cost, int index, _Track track})>[];
     for (final t in _tracks) {
       for (final (i, c) in signs.indexed) {
-        if (t.light != _light(c.code)) continue;
+        if (t.light != isSignal(c.code)) continue;
         final a = t.box, b = c.box;
         final ratio = math.sqrt(b.width * b.height / (a.width * a.height));
         if (ratio < .5 || ratio > 2) continue;
@@ -158,7 +157,7 @@ class DetectionTracker {
     }
     final output = <ConfirmedSign>[];
     for (final (i, c) in signs.indexed) {
-      final t = matched[i] ?? _Track(c.box, _light(c.code), now);
+      final t = matched[i] ?? _Track(c.box, isSignal(c.code), now);
       if (!matched.containsKey(i)) _tracks.add(t);
       final result = t.observe(c, now);
       if (result != null) output.add(result);
