@@ -6,12 +6,12 @@ import 'vision.dart';
 enum CameraMode {
   route(
     'Testna ruta',
-    'Za učenje · do 15 min. Čuva ponovljene detekcije i kadar posle 2 s bez upisa.',
+    'Do 15 min. Provera na 2 s i pri detekciji. Preskače ponavljanja dok stojiš. Čuva GPS predloge znakova.',
     Icons.route,
   ),
   collect(
     'Prepoznavanje i čuvanje',
-    'Čuva samo ponovljene detekcije. Za duže vožnje.',
+    'Čuva ponovljene detekcije i GPS predloge znakova. Za duže vožnje.',
     Icons.photo_camera_outlined,
   ),
   preview(
@@ -330,7 +330,7 @@ class CameraMenu extends StatelessWidget {
                 label: Text('Istorija vožnji (${reports.length})'),
               ),
             const Text(
-              'Pokreni dok si parkiran. Detekcije ne menjaju ograničenje na mapi.',
+              'Dok si parkiran, usmeri glavnu kameru telefona pravo napred kroz vetrobran. Detekcije ne menjaju ograničenje na mapi.',
             ),
             StatefulBuilder(
               builder: (context, refresh) => LayoutPicker(

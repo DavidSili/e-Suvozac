@@ -115,7 +115,25 @@ Otvori Podešavanja → Proba čitanja znakova, pa izaberi detektor na vrhu ekra
 
 Na fotografiji brojevi okvira odgovaraju redosledu rezultata. Procenat predstavlja ocenu detektora. Ni visoka ocena ne garantuje ispravnu klasifikaciju. U probama je YOLO ponekad mešao STOP sa zabranom ulaska. Aplikacija ne utvrđuje da li se signal odnosi na tvoju traku. Nijedan od ovih rezultata ne utiče na procenu brzine, upozorenja ili odluke na raskrsnici.
 
+### Predlozi znakova sa kamere
+
+„Testna ruta” i „Prepoznavanje i čuvanje” na telefonu beleže predloge za ograničenje brzine, početak i kraj zone škole, STOP i zabranu preticanja. Potrebna je ponovljena detekcija, brzina bar 6 km/h, poznat smer i GPS očitavanje staro do 3 sekunde sa prijavljenom greškom do 15 m. „Samo prepoznavanje” i „Dijagnostika” ne dodaju predloge.
+
+Ljubičasta kamera označava položaj vozila u trenutku prepoznavanja. Dok si parkiran, dodirni je ili otvori **Oznake**. Proveri smer strelice, dodirni stvarnu lokaciju znaka na maloj mapi i izaberi **Potvrdi**. Za početak zone škole odaberi i da li je u naselju. Pogrešan predlog odbaci ili ostavi za kasnije. Samo potvrđene oznake ulaze u redovna upozorenja. Brisanje kadrova iz zbirke ne briše ove zasebne GPS zapise.
+
+Isti znak u krugu od 35 m sa razlikom smera do 35° broji se jednom po pokretanju kamere. Broj sesija i najviša ocena modela služe za pregled. Ponovno pokretanje kamere tokom iste vožnje računa se kao nova sesija. Bliske paralelne ulice mogu dovesti do pogrešnog spajanja.
+
+### Preciziranje predloga tokom vožnji
+
+Kamera na poleđini telefona treba da gleda pravo napred kroz vetrobran. Aplikacija koristi GPS smer kretanja kao smer kamere, bez obzira na rotaciju ekrana. Snimanje puta iza vozila za sada nije podržano.
+
+Ljubičasta oznaka prelazi u žutu kada se najmanje dve sesije i većina upotrebljivih procena slažu u krugu od 10 m. Žuta tačka predstavlja procenu duž puta. Prag od 10 m meri međusobno slaganje, bez garancije da je znak toliko blizu. Proveri mesto i smer pre potvrđivanja. Potvrđene oznake se ne pomeraju automatski.
+
+Za svaki predlog telefon čuva do 12 poslednjih sesija sa položajem, vremenom, preciznošću GPS-a, brzinom, smerom, veličinom i horizontalnim položajem detekcije. Iz jedne sesije koristi se najviše jedan par kadrova istog praćenog znaka. Procena koristi rast znaka i pređeni put pri približavanju. Brzo skretanje, slab rast i zastarela GPS očitavanja isključuju par. Veću težinu imaju precizniji GPS, veći rast i viša ocena modela. Položaj kamere treba da ostane stabilan, bez promene zuma. Bočni položaj znaka se ne procenjuje.
+
 ### Kamera uživo na mapi
+
+U sva tri rasporeda u gornjoj traci pod ?Kamera? ostaje poslednji potvr?eni broj dok kamera ne potvrdi novi broj, dok se ne promeni prikazano ograni?enje na mapi ili dok se kamera ne isklju?i. ?uta boja ozna?ava razliku. Razli?iti brojevi u istom kadru ili detekcija kraja ograni?enja odnosno svih zabrana uklanjaju o?itanje. Kamera ne menja aktivno ograni?enje i ne odre?uje na koju traku se znak odnosi.
 
 Dok si parkiran dodirni kameru u gornjem levom uglu mape. „Samo prepoznavanje” obrađuje kadrove bez upisa u zbirku. „Prepoznavanje i čuvanje” uključuje čuvanje samo za tu sesiju, nezavisno od prekidača za pojedinačne fotografije. Dozvoli pristup kameri. Mikrofon se ne koristi.
 
@@ -135,7 +153,9 @@ Izveštaj razdvaja kadrove bez kandidata, kadrove sa kandidatima bez potvrde i k
 
 Kada model prijavi zeleno svetlo na glavnom semaforu, aplikacija proverava raspored i boju svetla u uspravnom okviru. Ako ne može da potvrdi boju, prikazuje „Semafor · boja nepoznata”. Pri promeni rezultata izvorni kod i ocena modela ostaju u atributima snimka. Provera je eksperimentalna i ne daje dozvolu za prolazak.
 
-Dok si parkiran izaberi kameru → „Testna ruta”. Prvi obrađeni kadar čuva se odmah. Ponovljena detekcija novog kandidata pokreće čuvanje čim je potvrđena. Ako dve sekunde nema upisa, čuva se prvi sledeći obrađeni kadar, čak i kada je prazan. Svaki upis ponovo pokreće interval. Ako se oba uslova poklope, kadar se čuva jednom. GPS filter duplikata se preskače da bi ostali podaci iz različitih vožnji. Postojeća kvota zbirke i dalje važi.
+Dok si parkiran izaberi kameru → „Testna ruta”. Prvi obrađeni kadar čuva se odmah. Sledeća provera je posle dve sekunde ili ranije pri detekciji. Svaka provera ponovo pokreće interval. Ako se oba uslova poklope, kadar se čuva jednom. GPS filter duplikata između vožnji se preskače. Postojeća kvota zbirke i dalje važi.
+
+„Testna ruta” i „Prepoznavanje i čuvanje” porede umanjenu sliku sa poslednjom sačuvanom u toj sesiji. Do 3 km/h dozvoljene su veće razlike zbog podrhtavanja. Bez brzine koristi se srednja tolerancija. Tokom kretanja preskaču se samo skoro identični kadrovi. Nova potvrđena oznaka, promena prepoznatog svetla ili broja ograničenja prolaze filter sličnosti. Promena koju detektor propusti može se izgubiti ako ostali delovi slike miruju. Za ispitivanje takvih slučajeva „Dijagnostika” zadržava periodično snimanje bez ovog filtera.
 
 Bez detekcija očekuj do oko 150 kadrova za pet minuta i 300 za deset. Sporija obrada može smanjiti broj kadrova. Uz detekcije ih može biti više. Sesiju završi crvenim dugmetom kad se parkiraš. Svaka nova sesija dobija svoj `routeId`. Polje `captureReason` razlikuje `interval` i `detection`.
 
@@ -214,6 +234,10 @@ Na snimcima sa lokalnih puteva porediti modele za evropske znakove, uključujuć
 
 Lokalna zbirka je u `.tools/training/`. Kopiraj je na sigurno mesto za rezervnu kopiju, posebno `reviews/` i `splits.json`. ZIP sa telefona ne sadrži naknadne ispravke. Fotografije mogu sadržati lica i tablice. U `exports/` su pripremljene fotografije, normalizovani YOLO okviri, `data.yaml` i `manifest.json`. Pokretanje obuke i postavljanje treniranog modela na telefon su odvojeni koraci. Podaci iz ove zbirke su zasebni od ručnog pregleda u staroj laboratoriji.
 
+U „Statistika → Kvalitet skupa podataka” izaberi zvezdicom prioritetne znakove i podesi cilj za broj oznaka u treningu. Izbor ostaje u tom pregledaču. Panel pri otvaranju računa podelu završenih kadrova po pravilima sledećeg izvoza bez promene sačuvanih podela. Predlozi za sledeću vožnju daju prednost prioritetima sa najmanje primera. Novi kadrovi mogu pripasti i validaciji ili testu. Klik na znak otvara kadrove iz kolekcije, uključujući nacrte.
+
+„Raznovrsnost” prikazuje grupe vožnji, približne lokacije kamere, osvetljenje, veličine oznaka i procenjeni broj sličnih kadrova. Lokacije se grupišu u krugu od 30 m, uz izostavljanje GPS očitavanja čija je prijavljena greška veća od 30 m. Za ranije uvoze GPS se čita iz dostupnih izvornih ZIP-ova. Lokalni keš `.tools/training/quality-v1.json` sadrži koordinate i umanjene prikaze slika. Preglednica dobija samo zbirne podatke.
+
 Glavni semafor sa strelicama označi jednim okvirom oko sva tri polja i izaberi smer i trenutno svetlo. Za istovremeno crveno i žuto svetlo označi glavni semafor jednim okvirom. Dodatnu sekciju označi posebnim okvirom prema smeru zelene strelice ili kao ugašenu ako je jasno vidiš i nije upaljena.
 
 ### Replay vožnje
@@ -233,7 +257,7 @@ Na ovom računaru je radno okruženje pripremljeno. Na novom Windows računaru i
 1. U „Priprema za trening” završi kadrove iz različitih vožnji. Pokušaj da u svakoj grupi imaš više primera istih vrsta znakova u različitim uslovima. Dodaj i proverene kadrove bez znakova. Izaberi „Izvezi za YOLO” za novi presek zbirke. Naknadne ispravke ulaze tek u sledeći izvoz.
 2. Otvori „Trening i modeli”. Izaberi izvoz, početne težine i broj epoha. Za prvi trening koristi YOLO11n. Za dalje usavršavanje izaberi uspešnu verziju iz istorije. Podrazumevano je 30 epoha i grupa od 4 slike. Ako nema dovoljno GPU memorije, pokušaj grupu od 2 ili 1. Jedna epoha je jedan prolazak kroz trening skup. Slike se ne preslikavaju horizontalno jer to menja značenje strelica i brojeva.
 3. Klikni „Pokreni trening”. Prati fazu, uređaj, broj epoha i metrike. Možeš zatvoriti dijalog ili karticu dok proces radi. Za prekid koristi dugme u panelu. Završenim verzijama se pristupa i posle ponovnog pokretanja laboratorije. Čuvaj `.tools/training/runs/` i `.tools/training/exports/` zajedno sa ostatkom zbirke. U fascikli verzije su `train.log`, konfiguracija, metrike, najbolje težine i mobilni paket.
-4. Kada je izabrana prethodna verzija, obe se ocenjuju na istom skupu novog izvoza. Panel prikazuje preciznost, odziv, mAP50 i mAP50–95. Više vrednosti znače bolji rezultat po datoj meri. Ako test nema oznake, koristi se validacija koja je služila i izboru težina. Takvi rezultati nisu nezavisna procena kvaliteta. Prvi trening od osnovnog YOLO11n nema prethodni model sa našim klasama za poređenje.
+4. „Sve kategorije” prikazuje rezultat na celom označenom skupu novog izvoza. Ako si izabrao prethodnu verziju i proširio katalog, „Zajedničke kategorije” ocenjuje obe verzije na istim kadrovima uz samo one oznake koje oba modela poznaju. Kod istog kataloga dovoljna je jedna tabela. Otvori „Poređenje po znakovima” za broj oznaka, AP50–95 obe verzije i promenu u procentnim poenima. Kategorije bez primera u skupu se izostavljaju. Ako test nema oznake, koristi se validacija koja je služila i izboru težina. Takvi rezultati nisu nezavisna procena kvaliteta. Prvi trening od osnovnog YOLO11n nema prethodni model sa našim klasama za poređenje.
 5. Preuzmi `.esmodel` i prenesi ga na telefon ili izaberi „Kopiraj na USB telefon” za jedan povezan fizički uređaj sa odobrenim USB otklanjanjem grešaka i instaliranim ADB-om. Paket završava u fascikli Download. U aplikaciji otvori **Podešavanja → Proba čitanja znakova → Uvezi moj model**. Uvozi samo sopstvene pakete. Aplikacija proverava kontrolnu sumu, redosled klasa, oblik izlaza i probno izvršavanje. Kontrolna suma ne dokazuje poreklo paketa.
 6. Kratki identifikator u listi na telefonu odgovara identifikatoru verzije u panelu. Izbor ranije verzije vraća taj model za fotografije i kameru uživo. Možeš ponovo izabrati ugrađene detektore. Kompatibilne verzije ESUV1 ne zahtevaju novi APK. Modeli su probni i ne menjaju ograničenja na mapi.
 

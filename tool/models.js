@@ -21,16 +21,53 @@
     $('stopTrain').hidden=!active
     for(const node of [dataset,parent,$('epochs'),$('batch'),$('patience')])node.disabled=busy||!!active
   }
+  const metricColumns=[
+    ['precision','Preciznost','#9946ab'],
+    ['recall','Odziv','#ae5312'],
+    ['map50','mAP50','#245ab6'],
+    ['map','mAP50–95','#007466']
+  ]
   function table(entries){
     const result=document.createElement('table')
     function row(cells){
       const tr=result.insertRow()
       for(const value of cells)tr.insertCell().textContent=value
     }
-    row(['Merenje','Preciznost','Odziv','mAP50','mAP50–95'])
+    row(['Merenje',...metricColumns.map(([,name])=>name)])
     for(const [name,metrics] of entries)if(metrics)
-      row([name,...['precision','recall','map50','map'].map(key=>pct(metrics[key]))])
+      row([name,...metricColumns.map(([key])=>pct(metrics[key]))])
     return result
+  }
+  function change(previous,current){
+    const delta=Math.round((current-previous)*10000)
+    return (delta>0?'+':'')+(delta/100).toFixed(2)+' p.p.'
+  }
+  function comparisonDetails(v){
+    const {rows}=v.comparison
+    const details=document.createElement('details')
+    details.id='comparison-'+v.id
+    details.open=!!$(details.id)?.open
+    const title=document.createElement('summary')
+    title.textContent='Poređenje po znakovima · AP50–95 ('+rows.length+')'
+    const note=document.createElement('small')
+    note.textContent='Prikazane su kategorije sa oznakama u ovom skupu. Kod malog broja primera rezultat može znatno da varira. Razlika je u procentnim poenima.'
+    const result=document.createElement('table')
+    const header=result.insertRow()
+    for(const name of ['Znak','Oznake','Prethodna','Nova','Razlika']){
+      const th=document.createElement('th')
+      th.scope='col';th.textContent=name;header.append(th)
+    }
+    for(const row of rows){
+      const tr=result.insertRow()
+      for(const value of [classes.get(row.code)?.title||row.code,row.count,pct(row.previous),pct(row.current)])
+        tr.insertCell().textContent=value
+      const delta=tr.insertCell()
+      delta.textContent=change(row.previous,row.current)
+      if(delta.textContent.startsWith('+'))delta.className='gain'
+      if(delta.textContent.startsWith('-'))delta.className='loss'
+    }
+    details.append(title,note,result)
+    return details
   }
   function chart(history,best){
     const plot=document.createElement('figure')
@@ -53,7 +90,7 @@
     }
     for(const n of new Set([1,history.at(-1).epoch]))add('text',{x:x(n),y:167,'text-anchor':'middle'},n)
     add('line',{x1:x(best),x2:x(best),y1:10,y2:147,stroke:'#556879','stroke-dasharray':'4 3'})
-    for(const [key,name,color] of [['map','mAP50–95','#007466'],['map50','mAP50','#245ab6'],['precision','Preciznost','#9946ab'],['recall','Odziv','#ae5312']]){
+    for(const [key,name,color] of metricColumns){
       const points=history.filter(h=>Number.isFinite(h[key]))
       const legend=document.createElement('span')
       legend.style.color=color;legend.textContent=name+' '+pct(history.at(-1)[key]);caption.append(legend)
@@ -90,7 +127,17 @@
     if(v.error)line('p',v.error).className='error'
     if(v.current){
       line('p',v.split==='test'?'Provera na izdvojenim testnim kadrovima':'Provera na validacionim kadrovima · nema označenog testnog skupa')
+      line('strong','Sve kategorije'+(v.objects!=null?' · '+v.objects+' oznaka':''))
       div.append(table([['Prethodna',v.previous],['Nova',v.current]]))
+      const c=v.comparison
+      if(c){
+        if(!v.previous){
+          line('p','Zajedničke kategorije · '+c.objects+' od '+v.objects+' oznaka na istim kadrovima')
+          div.append(table([['Prethodna',c.previous],['Nova',c.current]]))
+        }else line('small','Obe verzije imaju isti katalog. Ukupni i uporedni rezultati su isti.')
+        line('p','Promena mAP50–95 na zajedničkim kategorijama · '+change(c.previous.map,c.current.map))
+        div.append(comparisonDetails(v))
+      }else if(v.comparisonNote)line('small',v.comparisonNote)
     }
     if(v.history?.length){
       const best=v.bestEpoch||v.history.reduce((a,b)=>b.map>a.map?b:a).epoch

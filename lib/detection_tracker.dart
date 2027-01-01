@@ -2,7 +2,38 @@ import 'dart:math' as math;
 import 'dart:ui';
 import 'sign_samples.dart';
 
-typedef ConfirmedSign = ({SignCandidate sign, bool fresh, bool approaching});
+typedef ConfirmedSign = ({
+  SignCandidate sign,
+  bool fresh,
+  bool approaching,
+  Object sequence,
+});
+
+// Only a new confirmation may restore a reading after a map change.
+({bool clear, int? speed}) cameraSpeedReading(
+  Iterable<SignCandidate> candidates,
+  Iterable<ConfirmedSign> stable,
+) {
+  final values = <int>{};
+  for (final sign in candidates) {
+    if (sign.code == 'END_SPEED' || sign.code == 'END_ALL') {
+      return (clear: true, speed: null);
+    }
+    if (sign.code != 'RS:II-30') continue;
+    final value = sign.attributes['kmh'];
+    if (value is int && value > 0) values.add(value);
+  }
+  if (values.length == 1 &&
+      stable.any(
+        (s) =>
+            s.fresh &&
+            s.sign.code == 'RS:II-30' &&
+            s.sign.attributes['kmh'] == values.single,
+      )) {
+    return (clear: false, speed: values.single);
+  }
+  return (clear: values.length > 1, speed: null);
+}
 
 bool _light(String code) =>
     code.contains('SIGNAL') ||
@@ -46,10 +77,12 @@ class _Track {
   final bool light;
   int last;
   int streak = 0;
+  Object sequence = Object();
   String? reading, announced;
   final sizes = <double>[];
 
   void miss() {
+    sequence = Object();
     streak = 0;
     sizes.clear();
   }
@@ -69,7 +102,12 @@ class _Track {
     if (scale < .8) return null;
     final fresh = announced != key;
     announced = key;
-    return (sign: c, fresh: fresh, approaching: scale > 1.2);
+    return (
+      sign: c,
+      fresh: fresh,
+      approaching: scale > 1.2,
+      sequence: sequence,
+    );
   }
 }
 

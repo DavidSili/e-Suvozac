@@ -4,6 +4,7 @@ const io=fs.promises
 const path=require('node:path')
 const {createHash,randomUUID}=require('node:crypto')
 const currentCatalog=require('./current-catalog.cjs')
+const {qualityReader,coordinates}=require('./quality.cjs')
 const {overlaps,project}=require('./boxes.js')
 const tools=path.resolve(__dirname,'../.tools')
 const sharp=require(path.join(tools,'yolotest/node_modules/sharp'))
@@ -16,7 +17,7 @@ function write(file,data){
   fs.renameSync(tmp,file)
 }
 
-async function eachFrame(file,callback){
+async function eachFrame(file,callback,metadataOnly=false){
   const archive=await new Promise((resolve,reject)=>zip.open(file,{lazyEntries:true,autoClose:false},
     (err,z)=>err?reject(err):resolve(z)))
   try{
@@ -50,7 +51,7 @@ async function eachFrame(file,callback){
     for(const [id,g] of [...groups].sort(([a],[b])=>a.localeCompare(b))){
       const s=JSON.parse(await bytes(g['sample.json'],1024*1024))
       if(s.id!==id||!['frame.jpg','frame.png'].includes(s.image))throw Error('Neispravan zapis '+id)
-      await callback(s,await bytes(g[s.image],32*1024*1024),++i,groups.size)
+      await callback(s,metadataOnly?null:await bytes(g[s.image],32*1024*1024),++i,groups.size)
     }
   } finally {archive.close()}
 }
@@ -150,6 +151,7 @@ function createTraining({sessions,models,detect,base=path.join(tools,'training')
   }
   const state={running:false,progress:'',errors:[],total:0,pending:0}
   const version=models.map(m=>m[1]).join('-')
+  const quality=qualityReader({base,inbox,sharp,eachFrame,write,read,assignSplits})
   function register(frame){
     const review=file('reviews',frame.key)
     const draft=fs.existsSync(review)?read(review):{items:proposals(frame.hits||[]),revision:0,complete:false}
@@ -190,7 +192,7 @@ function createTraining({sessions,models,detect,base=path.join(tools,'training')
         throw Error('Neispravna slika '+s.id)
       const group=s.routeId?'route-'+s.routeId:'other-'+String(s.startedUtc).slice(0,10)
       const frame={key,id:s.id,number:index,group,archive:name,ext,width:s.width,height:s.height,
-        time:s.startedUtc,source:s.source,lighting:s.lighting,reason:s.captureReason}
+        time:s.startedUtc,source:s.source,lighting:s.lighting,reason:s.captureReason,gps:coordinates(s.location)}
       const cached=path.join(cache,s.id+'.json')
       const old=path.join(inbox,stem,s.id,s.image)
       if(fs.existsSync(cached)&&fs.existsSync(old)&&hash(await io.readFile(old))===key){
@@ -235,7 +237,8 @@ function createTraining({sessions,models,detect,base=path.join(tools,'training')
     const frame=frames.get(key)
     if(req.method==='GET'){
       if(action==='status')return send({...state,total:frames.size,pending:[...frames.values()].filter(f=>!f.hits).length})
-      if(action==='list')return send([...frames.values()].filter(f=>f.hits).map(({hits,...rest})=>({...rest,detected:hits.some(l=>l.some(h=>h.score>=.4))})))
+      if(action==='quality')return send(await quality(frames.values()))
+      if(action==='list')return send([...frames.values()].filter(f=>f.hits).map(({hits,gps,...rest})=>({...rest,detected:hits.some(l=>l.some(h=>h.score>=.4))})))
       if(action==='image'&&frame){
         res.setHeader('Content-Type',frame.ext==='.jpg'?'image/jpeg':'image/png')
         return res.end(await io.readFile(file('images',key,frame.ext)))

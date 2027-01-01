@@ -26,13 +26,45 @@ void main() {
   late DetectionTracker t;
   setUp(() => t = DetectionTracker());
   final stop = sign('STOP');
+  test('Kamera prikazuje samo nedvosmisleno potvrđen broj', () {
+    final limit = sign('RS:II-30', speed: 30);
+    final first = t.update([limit], 0);
+    expect(cameraSpeedReading([limit], first).speed, isNull);
+    final stable = t.update([limit], 300);
+    expect(cameraSpeedReading([limit], stable).speed, 30);
+    expect(cameraSpeedReading([stop], []).clear, isFalse);
+    expect(cameraSpeedReading([], []), (clear: false, speed: null));
+    expect(cameraSpeedReading([limit], t.update([limit], 600)), (
+      clear: false,
+      speed: null,
+    ));
+    expect(cameraSpeedReading([sign('RS:II-30', speed: 50)], []), (
+      clear: false,
+      speed: null,
+    ));
+    for (final other in [
+      sign('RS:II-30', speed: 50),
+      sign('END_SPEED'),
+      sign('END_ALL'),
+    ]) {
+      expect(cameraSpeedReading([limit, other], stable), (
+        clear: true,
+        speed: null,
+      ));
+    }
+  });
   test('Potvrda, prekid i ponovno brojanje nakon isteka', () {
     expect(t.update([stop], 0), isEmpty);
-    expect(t.update([stop], 250).single.fresh, isTrue);
-    expect(t.update([stop], 500).single.fresh, isFalse);
+    final first = t.update([stop], 250).single;
+    expect(first.fresh, isTrue);
+    final second = t.update([stop], 500).single;
+    expect(second.fresh, isFalse);
+    expect(second.sequence, same(first.sequence));
     expect(t.update([], 750), isEmpty);
     expect(t.update([stop], 1000), isEmpty);
-    expect(t.update([stop], 1250).single.fresh, isFalse);
+    final resumed = t.update([stop], 1250).single;
+    expect(resumed.fresh, isFalse);
+    expect(resumed.sequence, isNot(same(first.sequence)));
     expect(t.update([stop], 3500), isEmpty);
     expect(t.update([stop], 3750).single.fresh, isTrue);
     expect(t.update([stop], 4000, view: 90), isEmpty);

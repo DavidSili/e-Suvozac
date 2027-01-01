@@ -4,6 +4,7 @@ const button=(title,click)=>{const b=document.createElement('button');b.textCont
 const txt=(id,value)=>$(id).textContent=value
 const date=s=>new Date(s).toLocaleString('sr-Latn')
 const clone=structuredClone
+const norm=t=>t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replaceAll('đ','dj')
 let frames=[],queue=[],frame,photo,selected=-1,zoom=1,scale=1,offset=[0,0],drag,space=false,drawMode=false
 let finding=null
 let historyStack=[],generation=0,saveQueue=Promise.resolve(),saving=0,failed=false,category='',wasRunning=false
@@ -122,7 +123,6 @@ function icon(c){
   return '<svg viewBox="0 0 64 64" aria-hidden="true">'+svg+'</svg>'
 }
 function renderCatalog(){
-  const norm=t=>t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replaceAll('đ','dj')
   const term=norm($('search').value.trim())
   $('groups').replaceChildren(...['',...new Set(catalog.map(c=>c.group))].map(group=>{
     const b=button(group||'Sve',()=>{category=group;renderCatalog()})

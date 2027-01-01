@@ -167,7 +167,7 @@ class _SampleGalleryState extends State<SampleGallery> {
     final rate = left == null
         ? 'Još nema podataka o potrošnji uživo.'
         : 'Uživo · ${(stats.perHour / 1048576).toStringAsFixed(1)} MB/h · preostalo ≈ ${left.toStringAsFixed(1)} h';
-    return 'Prosek po kadru: $avg MB\n$rate\nPreskočeno GPS duplikata: ${stats.skipped}';
+    return 'Prosek po kadru: $avg MB\n$rate\nPreskočeno ponavljanja (slika ili GPS): ${stats.skipped}';
   }
 
   Future<bool> confirm(String title, String text, String label) async {

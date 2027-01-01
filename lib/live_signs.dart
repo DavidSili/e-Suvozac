@@ -6,10 +6,13 @@ import 'package:flutter/services.dart';
 import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart';
 import 'package:material_ui/material_ui.dart';
 import 'live_frame.dart';
+import 'scene_filter.dart';
 import 'detection_tracker.dart';
 import 'sign_ocr.dart';
 import 'vision.dart';
 import 'sign_samples.dart';
+import 'sign_proposal.dart';
+import 'sign_position.dart';
 import 'collection_stats.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -20,11 +23,15 @@ class LiveSigns extends StatefulWidget {
   const LiveSigns({
     super.key,
     required this.location,
+    required this.onLimit,
+    required this.onProposals,
     required this.map,
     required this.onCameraOnly,
   });
   final ValueChanged<bool> onCameraOnly;
   final Widget map;
+  final ValueChanged<int?> onLimit;
+  final ValueChanged<List<SignProposal>> onProposals;
   final SampleLocation? Function() location;
   @override
   LiveSignsState createState() => LiveSignsState();
@@ -58,6 +65,7 @@ class LiveSignsState extends State<LiveSigns> with WidgetsBindingObserver {
   String? routeId;
   bool periodic = false;
   RouteSampler routeSampler = RouteSampler();
+  SceneFilter scenes = SceneFilter();
   Duration get timeLimit =>
       routeId == null ? const Duration(minutes: 1) : RouteSampler.limit;
   int lastSample = -1000;
@@ -69,6 +77,8 @@ class LiveSignsState extends State<LiveSigns> with WidgetsBindingObserver {
   TripReport? report;
   bool saveFailed = false;
   int generation = 0;
+  String? mappingSession;
+  final firstSight = Expando<SignProposal>();
   bool foreground = true;
 
   @override
@@ -102,6 +112,7 @@ class LiveSignsState extends State<LiveSigns> with WidgetsBindingObserver {
 
   Future<void> stop({bool disposing = false, bool manual = false}) async {
     diagnosticEnd?.cancel();
+    if (!disposing) widget.onLimit(null);
     generation++;
     final active = camera;
     camera = null;
@@ -229,6 +240,9 @@ class LiveSignsState extends State<LiveSigns> with WidgetsBindingObserver {
       return;
     }
     final session = ++generation;
+    mappingSession = mode == CameraMode.route || mode == CameraMode.collect
+        ? DateTime.now().toUtc().toIso8601String()
+        : null;
     preferences = settings;
     layout = CameraLayout.read(settings);
     if (layout != CameraLayout.map) preview = true;
@@ -238,6 +252,7 @@ class LiveSignsState extends State<LiveSigns> with WidgetsBindingObserver {
         : null;
     periodic = mode == CameraMode.diagnostic || mode == CameraMode.route;
     routeSampler = RouteSampler();
+    scenes = SceneFilter();
     lastSample = -1000;
     setState(() => starting = true);
     CameraController? pending;
@@ -248,7 +263,7 @@ class LiveSignsState extends State<LiveSigns> with WidgetsBindingObserver {
         (d) => d.lensDirection == CameraLensDirection.back,
       );
       if (back.isEmpty) {
-        notify('Zadnja kamera nije dostupna.');
+        notify('Kamera na poleđini telefona nije dostupna.');
         return;
       }
       final controller = CameraController(
@@ -410,6 +425,38 @@ class LiveSignsState extends State<LiveSigns> with WidgetsBindingObserver {
         now,
         view: (frame.width, frame.height, orientation),
       );
+      final reading = cameraSpeedReading(results, stable);
+      final trip = mappingSession;
+      if (trip != null && location != null && stable.isNotEmpty) {
+        final proposals = <SignProposal>[];
+        for (final hit in stable) {
+          if (hit.sign.code == 'RS:II-30' && reading.clear) continue;
+          final proposal = SignProposal.observe(
+            hit.sign,
+            location,
+            started,
+            trip,
+          );
+          if (proposal == null) continue;
+          final sample = SignFrame.capture(
+            hit.sign,
+            location,
+            started,
+            frame.width,
+          );
+          final start = firstSight[hit.sequence];
+          if (start == null) {
+            final initial = proposal.sampled(sample);
+            firstSight[hit.sequence] = initial;
+            proposals.add(initial);
+          } else {
+            final updated = start.sampled(start.passes.single.first, sample);
+            if (updated.passes.single.estimate != null) proposals.add(updated);
+          }
+        }
+        if (proposals.isNotEmpty) widget.onProposals(proposals);
+      }
+      if (reading.clear || reading.speed != null) widget.onLimit(reading.speed);
       report?.record(
         stable.where((s) => s.fresh).map((s) => s.sign),
         elapsedMs: now,
@@ -417,22 +464,40 @@ class LiveSignsState extends State<LiveSigns> with WidgetsBindingObserver {
         hasConfirmation: stable.isNotEmpty,
       );
       elapsed = timer.elapsedMilliseconds;
+      final diagnostic = periodic && routeId == null;
+      final newSign =
+          collecting &&
+          !diagnostic &&
+          stable.any((s) => s.fresh) &&
+          scenes.hasNewSign(stable.map((s) => s.sign));
       final reason = collecting && routeId != null
-          ? routeSampler.observe(results.map(asRing).toList(), now)
+          ? routeSampler.observe(
+              results.map(asRing).toList(),
+              now,
+              newSign: newSign,
+            )
           : null;
       if (collecting &&
           (routeId != null
               ? reason != null
               : periodic
               ? sample
-              : passes.observe(results.map(asRing).toList(), now))) {
+              : passes.observe(results.map(asRing).toList(), now) || newSign)) {
         lastSample = now;
         try {
           final light = lighting(frame.pixels);
           final speeds = results
               .map((s) => s.attributes['kmh'] as int?)
               .toList();
-          if (seen?.match(location, speeds, light) == true) {
+          if (seen?.match(location, speeds, light) == true ||
+              (!diagnostic &&
+                  !scenes.accept(
+                    frame,
+                    orientation,
+                    results,
+                    speed: location?['speedKmh'] as num?,
+                    newSign: newSign,
+                  ))) {
             skipped++;
           } else {
             if (!mounted || generation != session) return;

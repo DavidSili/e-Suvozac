@@ -87,10 +87,28 @@
 <dialog id="statistics"><div class="inside">
 <nav><h2>Statistika i provera oznaka</h2><button class="dismiss" aria-label="Zatvori">✕</button></nav>
 <div id="statTabs" class="statControls">
+<button data-page="quality">Kvalitet skupa podataka</button>
 <button data-page="data">Zastupljenost</button><button data-page="audit">Provera oznaka</button>
 <button data-page="compare">Rezultati po znaku</button><button data-page="matrix">Matrica konfuzije</button>
 </div>
-<div id="dataOptions" class="statControls">
+<div id="qualityOptions" hidden>
+<div class="statControls">
+<label>Cilj po znaku <input type="number" id="qualityTarget" min="1" max="10000" value="50"></label>
+<label>Prikaži <select id="qualityFilter">
+<option value="all">Sve znakove</option><option value="priority">Moji prioriteti</option>
+<option value="missing">Ispod cilja</option><option value="val">Bez validacije</option>
+<option value="test">Bez testa</option><option value="repeat">Sa sličnim kadrovima</option></select></label>
+<input type="search" id="qualitySearch" placeholder="Pretraži znakove" aria-label="Pretraži znakove za kvalitet">
+<button id="qualityView">Raznovrsnost</button>
+</div>
+<details><summary>Kako se računaju pokazatelji?</summary>
+<p>Uključeni su završeni kadrovi sa potvrđenim oznakama. Podela je procena sledećeg izvoza po grupama vožnji. Zvezdicom biraš prioritete za prikupljanje. Cilj i prioriteti se pamte u ovom pregledaču.</p>
+<p>Orijentacioni pragovi za trening su 0–19 kritično, 20–49 nedovoljno, 50–99 za početak, 100–299 dobro i 300+ proveri raznovrsnost. Crtica u koloni pokrivenosti znači da nema pouzdanog podatka.</p>
+<p>Raznovrsnost obuhvata sva tri skupa. Lokacije su približne grupe položaja kamere u krugu od 30 m. Osvetljenje se broji po kadru. Veličine se broje po oznaci na slici skaliranoj na dužu stranu od 640 px, prema kraćoj strani okvira (ispod 16, 16–31, 32+ px).</p>
+<p>Slični su uzastopni završeni kadrovi iste grupe sa istim znakom u razmaku do 4 s i malom razlikom osvetljenosti na umanjenoj slici. To je procena. Nijedan kadar se ne briše.</p>
+</details>
+</div>
+<div id="dataOptions" class="statControls" hidden>
 <label>YOLO izvoz <select id="snapshot"></select></label>
 <label>Upozori ispod <input id="rare" type="number" min="1" max="10000" value="10"> oznaka</label>
 <label><input id="rareOnly" type="checkbox"> Samo retke</label>

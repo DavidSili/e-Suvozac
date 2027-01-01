@@ -5,6 +5,7 @@ import math
 import os
 import shutil
 import sys
+import tempfile
 import time
 import traceback
 from pathlib import Path
@@ -77,10 +78,88 @@ def dataset_names(manifest):
     return names
 
 
-def run():
+def evaluate(data, names, split, options):
+    from ultralytics import YOLO
+
+    def measure(model, key, dataset):
+        check()
+        model.add_callback("on_val_batch_end", check)
+        result = model.val(**dict(options, data=str(dataset)), name=key, split=split)
+        scores = {int(i): round(float(ap), 6)
+                  for i, ap in zip(result.box.ap_class_index, result.box.ap)}
+        return metrics(result), scores, [int(n) for n in result.nt_per_class]
+
+    current = YOLO(str(job / "fit" / "weights" / "best.pt"))
+    if list(current.names.values()) != names:
+        raise ValueError("Katalog modela ne odgovara skupu.")
+    full, new_ap, counts = measure(current, "current", data / "data.yaml")
+    output = dict(current=full, objects=sum(counts))
+    if not config.get("parentWeights"):
+        return output
+    old = YOLO(config["parentWeights"])
+    size = len(old.names)
+    if list(old.names.values()) != names[:size]:
+        raise ValueError("Različit redosled klasa.")
+    if not sum(counts[:size]):
+        return dict(output, comparisonNote="Nema oznaka iz zajedničkih kategorija.")
+    if size == len(names):
+        previous, old_ap, old_counts = measure(old, "previous", data / "data.yaml")
+        output["previous"] = previous
+        shared = full
+    else:
+        # Keep even images whose only labels are new. Never change the export.
+        import yaml
+        with tempfile.TemporaryDirectory(dir=job) as tmp:
+            root = Path(tmp)
+            images, labels = root / "images" / split, root / "labels" / split
+            images.mkdir(parents=True)
+            labels.mkdir(parents=True)
+            for image in (data / "images" / split).iterdir():
+                if image.suffix.lower() not in (".jpg", ".png"):
+                    continue
+                check()
+                try:
+                    os.link(image, images / image.name)
+                except OSError:
+                    shutil.copyfile(image, images / image.name)
+                filename = image.stem + ".txt"
+                lines = (data / "labels" / split / filename).read_text().splitlines()
+                (labels / filename).write_text("".join(
+                    line + "\n" for line in lines if line.strip() and int(line.split()[0]) < size))
+
+            def subset(model, key):
+                spec = root / (key + ".yaml")
+                folder = "images/" + split
+                spec.write_text(yaml.safe_dump(dict(path=root.as_posix(), train=folder,
+                                val=folder, test=folder, names=model.names)), encoding="utf8")
+                return measure(model, key, spec)
+
+            previous, old_ap, old_counts = subset(old, "shared_old")
+            shared, new_ap, new_counts = subset(current, "shared_new")
+            if new_counts[:size] != counts[:size]:
+                raise ValueError("Neusklađene oznake novog modela.")
+    if old_counts != counts[:size]:
+        raise ValueError("Neusklađene oznake prethodnog modela.")
+    rows = [dict(code=names[i], count=n, previous=old_ap[i], current=new_ap[i])
+            for i, n in enumerate(old_counts) if n]
+    output["comparison"] = dict(previous=previous, current=shared, rows=rows,
+                                objects=sum(old_counts), categories=size)
+    return output
+
+
+def run(compare_only=False):
     data = Path(config["dataset"])
     manifest = json.loads((data / "manifest.json").read_text(encoding="utf8"))
     names = dataset_names(manifest)
+    if compare_only:
+        if state.get("status") != "done":
+            raise ValueError("Poređenje je dostupno samo za završeni trening.")
+        import torch
+        options = dict(device=0 if torch.cuda.is_available() else "cpu",
+                       workers=0, batch=config["batch"], imgsz=640, plots=False,
+                       verbose=False, project=str(job), exist_ok=True)
+        update(**evaluate(data, names, state["split"], options))
+        return
     update(stage="Učitavanje biblioteka")
     import numpy as np
     import torch
@@ -115,21 +194,7 @@ def run():
     split = "test" if manifest["objects"]["test"] else "val"
     update(stage="Provera na istom skupu", split=split,
            earlyStopped=state["epoch"] < config["epochs"])
-    for key, weights in [("previous", config.get("parentWeights")), ("current", best)]:
-        if not weights:
-            continue
-        check()
-        candidate = YOLO(str(weights))
-        labels = list(candidate.names.values())
-        if key == "previous" and len(labels) < len(names) and labels == names[:len(labels)]:
-            del candidate
-            continue  # Older models lack some classes needed for evaluation.
-        if labels != names:
-            raise ValueError("Različit redosled klasa.")
-        candidate.add_callback("on_val_batch_end", check)
-        result = candidate.val(**common, name=key, split=split)
-        update(**{key: metrics(result)})
-        del candidate
+    update(**evaluate(data, names, split, common))
     check()
     update(stage="Izvoz za Android")
     exported = YOLO(str(best)).export(format="onnx", imgsz=640, batch=1, dynamic=False,
@@ -155,6 +220,10 @@ def run():
 
 
 if __name__ == "__main__":
+    if "--compare-only" in sys.argv:
+        state = json.loads((job / "progress.json").read_text(encoding="utf8"))
+        run(compare_only=True)
+        sys.exit(0)
     try:
         run()
     except Cancelled:

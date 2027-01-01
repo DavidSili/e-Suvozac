@@ -8,7 +8,22 @@
   const error=e=>info(e.message||String(e))
   const kinds={duplicate:'Duplikat',overlap:'Preklapanje',class:'Različite klase',missing:'Moguće propušteno',location:'Položaj okvira'}
   const title=m=>stamp(m.id)+' · '+m.sha256.slice(0,8)
-  let page='data',result,manifest,watch,timer,sequence=0,models=[],byKey
+  let page='quality',result,manifest,watch,timer,sequence=0,models=[],byKey
+  let quality,diversity=false
+  const stars=new Set(['SPEED_30','SPEED_40','SPEED_50','SCHOOL','SCHOOL_END','YELLOW_SIGNAL'])
+  const target=$('qualityTarget')
+  try{
+    const prefs=JSON.parse(localStorage.getItem('qualityPrefs'))
+    if(Array.isArray(prefs?.stars)){
+      stars.clear()
+      for(const id of prefs.stars)stars.add(id)
+      target.value=prefs.target||50
+    }
+  }catch{}
+  function saveQuality(){
+    try{localStorage.setItem('qualityPrefs',JSON.stringify({stars:[...stars],target:+target.value}))}
+    catch{info('Pregledač ne dozvoljava čuvanje prioriteta.')}
+  }
   function table(headers){
     const t=document.createElement('table')
     const head=t.createTHead().insertRow()
@@ -25,6 +40,72 @@
     panel.close()
     $('route').value='';$('filter').value='order';$('number').value='';$('signFilter').value=id
     filter()
+  }
+  function showQuality(){
+    if(!quality)return
+    const {rows,parts,missingGPS,annotated,missingImage}=quality
+    const goal=+target.value,mode=$('qualityFilter').value,term=norm($('qualitySearch').value)
+    const entries=catalog.map(c=>({c,train:0,val:0,test:0,frames:0,...rows[c.id],star:stars.has(c.id)}))
+    entries.sort((a,b)=>Number(b.star)-Number(a.star)||a.train-b.train||a.c.title.localeCompare(b.c.title,'sr'))
+    const filtered=entries.filter(r=>norm(r.c.title+' '+r.c.id).includes(term)&&
+      ({all:true,priority:r.star,missing:r.train<goal,val:!r.val,test:!r.test,repeat:r.repeated>0})[mode])
+    info('Završeni kadrovi · trening '+parts.train+' · validacija '+parts.val+' · test '+parts.test+
+      '   |   Ispod cilja '+entries.filter(r=>r.train<goal).length+' / '+entries.length+
+      (diversity?'   |   Bez pouzdanog GPS-a '+missingGPS+' / '+annotated+(missingImage?' · Bez slike '+missingImage:''):''))
+    const recommendations=document.createElement('div')
+    recommendations.className='qualityNext'
+    const title=document.createElement('b')
+    title.textContent='Za sledeću vožnju'
+    recommendations.append(title)
+    for(const r of entries.filter(r=>r.train<goal).slice(0,5)){
+      const chip=button(r.c.title+' · još '+(goal-r.train),()=>selectClass(r.c.id))
+      chip.disabled=!r.frames
+      recommendations.append(chip)
+    }
+    if(recommendations.children.length===1)recommendations.append('Cilj je dostignut za sve znakove.')
+    body.append(recommendations)
+    if(!filtered.length){body.append('Nema znakova za izabrani filter.');return}
+    const row=table(diversity?
+      ['Znak','Kadrovi','Grupe','Lokacije','Tamno / normalno / svetlo / bez podatka','Mali / srednji / veliki','Slični kadrovi']:
+      ['Znak','Trening','Validacija','Test','Do cilja','Zastupljenost u treningu'])
+    for(const r of filtered){
+      const id=r.c.id,cell=document.createElement('div')
+      cell.className='qualityName'
+      const star=button(r.star?'★':'☆',()=>{
+        if(stars.has(id))stars.delete(id);else stars.add(id)
+        renderStats();saveQuality()
+      })
+      star.setAttribute('aria-pressed',String(r.star))
+      star.title=(r.star?'Ukloni iz prioriteta · ':'Dodaj u prioritete · ')+r.c.title
+      star.setAttribute('aria-label',star.title)
+      const open=button(r.c.title,()=>selectClass(id))
+      open.insertAdjacentHTML('afterbegin',icon(r.c))
+      open.disabled=!r.frames&&!frames.some(f=>f.items.some(t=>matchesSign(t,id)))
+      cell.append(star,open)
+      if(diversity){
+        row(cell,r.frames,r.groups||0,r.places||'—',r.frames?[r.dark,r.normal,r.bright,r.unknown].join(' / '):'—',
+          r.frames?[r.small,r.medium,r.large].join(' / '):'—',r.repeated||0)
+      }else{
+        const level=[20,50,100,300,Infinity].findIndex(n=>r.train<n)
+        const badge=document.createElement('span')
+        badge.className='qualityLevel q'+level
+        badge.textContent=['Kritično','Nedovoljno','Za početak','Dobro','Proveri raznovrsnost'][level]
+        const tr=row(cell,r.train,r.val,r.test,Math.max(0,goal-r.train),badge)
+        if(!r.val)tr.cells[2].className='qualityGap'
+        if(!r.test)tr.cells[3].className='qualityGap'
+      }
+    }
+  }
+  $('qualitySearch').oninput=()=>{body.scrollTop=0;renderStats()}
+  $('qualityFilter').onchange=()=>{body.scrollTop=0;renderStats()}
+  $('qualityView').onclick=()=>{
+    diversity=!diversity
+    txt('qualityView',diversity?'Zastupljenost':'Raznovrsnost')
+    renderStats()
+  }
+  target.onchange=()=>{
+    target.value=Math.min(10000,Math.max(1,Math.round(+target.value||50)))
+    renderStats();saveQuality()
   }
   function distribution(){
     const done=frames.filter(f=>f.complete)
@@ -153,12 +234,14 @@
   function renderStats(){
     body.replaceChildren()
     $('dataOptions').hidden=page!=='data'
-    $('analysisOptions').hidden=page==='data'
+    $('qualityOptions').hidden=page!=='quality'
+    $('analysisOptions').hidden=page==='data'||page==='quality'
     $('partLabel').hidden=page==='audit'
     $('sideLabel').hidden=page!=='matrix'
     $('issueLabel').hidden=$('scoreLabel').hidden=page!=='audit'
     for(const b of $('statTabs').children)b.classList.toggle('active',b.dataset.page===page)
-    if(page==='data')distribution()
+    if(page==='quality')showQuality()
+    else if(page==='data')distribution()
     else if(page==='audit')audit()
     else compare()
   }
@@ -166,7 +249,12 @@
     const seq=++sequence
     body.replaceChildren();info('Učitavanje…')
     try{
-      if(page==='data'){
+      if(page==='quality'){
+        info('Računam kvalitet kolekcije. Prva provera slika može potrajati…')
+        const data=await api('quality')
+        if(seq!==sequence)return
+        quality=data
+      }else if(page==='data'){
         const id=$('snapshot').value
         const data=id?await api('jobs/manifest/'+id):null
         if(seq!==sequence)return

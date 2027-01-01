@@ -59,10 +59,10 @@ class RouteSampler {
 
   bool due(int ms) => ms < limit.inMilliseconds && ms - _last >= 2000;
 
-  CaptureReason? observe(List<Ring> rings, int ms) {
+  CaptureReason? observe(List<Ring> rings, int ms, {bool newSign = false}) {
     if (ms >= limit.inMilliseconds) return null;
     // Track every frame, even when a periodic capture is already due.
-    final detected = _passes.observe(rings, ms);
+    final detected = _passes.observe(rings, ms) || newSign;
     if (!detected && !due(ms)) return null;
     _last = ms;
     return detected ? CaptureReason.detection : CaptureReason.interval;

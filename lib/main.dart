@@ -17,6 +17,8 @@ import 'map_view.dart';
 import 'map_tracking.dart';
 import 'map_motion.dart';
 import 'road_mark.dart';
+import 'sign_proposal.dart';
+import 'proposal_review.dart';
 import 'approach.dart';
 import 'road_limits.dart';
 import 'settlements.dart';
@@ -226,6 +228,10 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
   bool showHint = false;
   bool cameraOnly = false;
   List<RoadMark> marks = [];
+  final proposals = <SignProposal>[];
+  static const proposalKey = 'cameraProposals.v1';
+  bool proposalsReady = false;
+  Future<void> proposalWrites = Future.value();
   bool ready = false, starting = false;
   final tracking = MapTracking();
   final vehicle = ValueNotifier<VehiclePose?>(null);
@@ -411,6 +417,55 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
     } catch (_) {
       message('Oznake nisu učitane. Unos je zaključan.');
     }
+    try {
+      final data =
+          jsonDecode(await prefs.getString(proposalKey) ?? '[]') as List;
+      final loaded = data.map((p) => SignProposal.fromJson(p)).toList();
+      if (mounted) {
+        setState(() {
+          proposals.addAll(loaded.where((p) => !marks.any(p.matches)));
+          proposalsReady = true;
+        });
+      }
+    } catch (_) {
+      message(
+        'Predlozi kamere nisu učitani. Automatsko mapiranje je isključeno.',
+      );
+    }
+  }
+
+  void persistProposals() {
+    final data = jsonEncode(proposals);
+    proposalWrites = proposalWrites
+        .then((_) => prefs.setString(proposalKey, data))
+        .catchError((Object _) => message('Predlozi kamere nisu sačuvani.'));
+  }
+
+  void observeSigns(List<SignProposal> incoming) {
+    if (!mounted || !ready || !proposalsReady) return;
+    var changed = false;
+    for (final item in incoming) {
+      if (item.mergeInto(proposals, marks)) changed = true;
+    }
+    if (!changed) return;
+    setState(() {});
+    persistProposals();
+  }
+
+  Future<void> reviewProposal(SignProposal p) async {
+    if (!ready || pending != null || !proposals.contains(p)) return;
+    final result = await showDialog<ReviewResult>(
+      context: context,
+      builder: (_) => ProposalReview(p),
+    );
+    if (!mounted || result == null || !ready) return;
+    final accepted = result.accepted;
+    if (accepted != null) {
+      await save([...marks, accepted]);
+      if (!mounted || !marks.contains(accepted)) return;
+    }
+    setState(() => proposals.removeWhere((item) => item.mark == p.mark));
+    persistProposals();
   }
 
   void message(String text) {
@@ -428,6 +483,9 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
         setState(() {
           marks = next;
           restrictions.retain(next);
+          final previous = proposals.length;
+          proposals.removeWhere((p) => next.any(p.matches));
+          if (previous != proposals.length) persistProposals();
         });
       }
     } catch (_) {
@@ -758,6 +816,7 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
     };
   }
 
+  int? cameraLimit, lastDisplayedLimit;
   final liveKey = GlobalKey<LiveSignsState>();
   Future<void> showSettings() async {
     await liveKey.currentState?.stop();
@@ -791,14 +850,33 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
     final now = DateTime.now();
     final sorted = marks.reversed.toList()
       ..sort((a, b) => (b.due(now) ? 1 : 0) - (a.due(now) ? 1 : 0));
-    final selected = await showModalBottomSheet<RoadMark>(
+    final selected = await showModalBottomSheet<Object>(
       context: context,
       showDragHandle: true,
       builder: (ctx) => SafeArea(
         child: ListView(
           shrinkWrap: true,
           children: [
-            if (sorted.isEmpty)
+            if (proposals.isNotEmpty)
+              const ListTile(
+                title: Text('Predlozi kamere · pregledaj dok si parkiran'),
+              ),
+            for (final p in proposals.reversed)
+              ListTile(
+                leading: Icon(
+                  Icons.photo_camera,
+                  color: p.agreement == null
+                      ? Colors.deepPurple
+                      : Colors.amber.shade800,
+                ),
+                title: Text(p.mark.label),
+                subtitle: Text(
+                  '${p.agreement == null ? "Predlog" : "Precizirana lokacija"} · Sesije: ${p.sessions} · ${p.mark.bearing!.round() % 360}° · ${p.point.latitude.toStringAsFixed(5)}, ${p.point.longitude.toStringAsFixed(5)}',
+                ),
+                enabled: pending == null,
+                onTap: () => Navigator.pop(ctx, p),
+              ),
+            if (sorted.isEmpty && proposals.isEmpty)
               const ListTile(title: Text('Nema sačuvanih oznaka.')),
             for (final m in sorted)
               ListTile(
@@ -814,7 +892,9 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
         ),
       ),
     );
-    if (selected != null && mounted) await inspect(selected);
+    if (!mounted) return;
+    if (selected is SignProposal) await reviewProposal(selected);
+    if (selected is RoadMark) await inspect(selected);
   }
 
   @override
@@ -831,13 +911,19 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
     final signs = alerts.where((a) => a.mark.kind != Kind.hole);
     final displayedRoad = restrictions.effective(roadLimit);
     final maximum = effectiveSpeed(now);
+    if (maximum != lastDisplayedLimit) {
+      cameraLimit = null;
+      lastDisplayedLimit = maximum;
+    }
     final over = speed != null && maximum != null && speed! > maximum;
     return Scaffold(
       appBar: AppBar(
         title: const Text('e-Suvozač'),
         actions: [
           Badge(
-            isLabelVisible: marks.any((m) => m.due(DateTime.now())),
+            isLabelVisible:
+                proposals.isNotEmpty || marks.any((m) => m.due(DateTime.now())),
+            label: proposals.isEmpty ? null : Text('${proposals.length}'),
             child: TextButton.icon(
               onPressed: ready ? showMarks : null,
               icon: const Icon(Icons.list),
@@ -899,6 +985,32 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
                       ],
                     ),
                   ),
+                  if (cameraLimit != null)
+                    Padding(
+                      padding: const EdgeInsets.only(right: 8),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Text(
+                            'Kamera',
+                            style: TextStyle(
+                              color: Colors.white70,
+                              fontSize: 12,
+                            ),
+                          ),
+                          Text(
+                            '$cameraLimit',
+                            style: TextStyle(
+                              color: maximum != null && maximum != cameraLimit
+                                  ? Colors.amber
+                                  : Colors.white,
+                              fontSize: 24,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
                   if (restrictions.ban != null)
                     const Padding(
                       padding: EdgeInsets.only(right: 8),
@@ -960,6 +1072,12 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
             Expanded(
               child: LiveSigns(
                 key: liveKey,
+                onProposals: observeSigns,
+                onLimit: (value) {
+                  if (mounted && cameraLimit != value) {
+                    setState(() => cameraLimit = value);
+                  }
+                },
                 onCameraOnly: (value) {
                   if (mounted && value != cameraOnly) {
                     setState(() => cameraOnly = value);
@@ -1025,6 +1143,34 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
                     ),
                     MarkerLayer(
                       markers: [
+                        for (final p in proposals)
+                          Marker(
+                            point: p.point,
+                            rotate: true,
+                            width: 36,
+                            height: 36,
+                            child: Tooltip(
+                              message:
+                                  '${p.agreement == null ? "Predlog" : "Precizirana lokacija"} · ${p.mark.label}',
+                              child: GestureDetector(
+                                onTap: !ready || pending != null
+                                    ? null
+                                    : () => reviewProposal(p),
+                                child: CircleAvatar(
+                                  backgroundColor: p.agreement == null
+                                      ? Colors.deepPurple
+                                      : Colors.amber,
+                                  child: Icon(
+                                    Icons.photo_camera,
+                                    color: p.agreement == null
+                                        ? Colors.white
+                                        : Colors.black,
+                                    size: 20,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
                         if (pending != null && !marks.contains(pending))
                           Marker(
                             point: pending!.point,
